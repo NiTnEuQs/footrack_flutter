@@ -403,6 +403,21 @@ class EventsListPage extends ConsumerWidget {
   }
 }
 
+String _startOrPauseTitle(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.none:
+      return "Début";
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.playingSecond:
+      return "Temps mort";
+    case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.pausedSecond:
+      return "Reprise";
+    case MatchStatusEnum.finished:
+      return "Temps mort";
+  }
+}
+
 class MatchDashboard extends StatelessWidget {
   const MatchDashboard({
     super.key,
@@ -427,6 +442,7 @@ class MatchDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final status = match.getStatus();
     return GridView.count(
       shrinkWrap: true,
       crossAxisCount: 4,
@@ -457,24 +473,18 @@ class MatchDashboard extends StatelessWidget {
           onLongPress: onOpponentGoalLongPress,
         ),
         FTGridTile(
-          icon: match.getStatus() == MatchStatusEnum.none
-              ? Icons.play_arrow
-              : Icons.pause,
-          title: match.getStatus() == MatchStatusEnum.none
-              ? "Début"
-              : "Temps mort",
+          icon: status.runsClock ? Icons.pause : Icons.play_arrow,
+          title: _startOrPauseTitle(status),
           onTap: onStartClicked,
-          enabled: !match.getDate().hasPassed(add: const Duration(hours: -2)),
+          enabled: statusAfterStartOrPause(status) != null,
         ),
         FTGridTile(
-          icon: match.getStatus() == MatchStatusEnum.none
+          icon: status == MatchStatusEnum.none
               ? Icons.looks_two_rounded
               : Icons.stop,
-          title: match.getStatus() == MatchStatusEnum.none
-              ? "Mi-temps"
-              : "Fin du match",
+          title: status == MatchStatusEnum.none ? "Mi-temps" : "Fin du match",
           onTap: onStopClicked,
-          enabled: !match.getDate().hasPassed(add: const Duration(hours: -2)),
+          enabled: statusAfterHalfTimeOrStop(status) != null,
         ),
       ],
     );

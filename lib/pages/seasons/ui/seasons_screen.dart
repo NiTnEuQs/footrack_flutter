@@ -74,11 +74,7 @@ class _SeasonsScreenState extends ConsumerState<SeasonsScreen> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         actions: [
-          IconButton(
-            onPressed: _openAccount,
-            icon: const Icon(Icons.face),
-          ),
-          const ProfileAvatar(),
+          ProfileAvatar(onPressed: _openAccount),
         ],
       ),
       body: Container(
