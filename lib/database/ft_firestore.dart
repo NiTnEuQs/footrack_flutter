@@ -290,4 +290,159 @@ class DatabaseFirestore {
       return Future.error(e);
     }
   }
+
+  /// Copies the season document at [seasonId].
+  ///
+  /// [keepPlayers], [keepMatches] and [keepOpponents] are independent.
+  /// A kept match is copied with its goals and substitutes. References are
+  /// retargeted onto copied players or opponents when that collection is kept,
+  /// and left pointing at the source documents otherwise.
+  Future<bool> duplicateSeason(
+    String seasonId, {
+    required bool keepPlayers,
+    required bool keepMatches,
+    required bool keepOpponents,
+  }) async {
+    if (seasonId.isEmpty) return false;
+
+    try {
+      final sourceRef = _firestore.collection('seasons').doc(seasonId);
+      final sourceSnap = await sourceRef.get();
+      if (!sourceSnap.exists) return false;
+
+      final seasonData = sourceSnap.data();
+      if (seasonData == null) return false;
+
+      final copiedSeason = Map<String, dynamic>.from(seasonData);
+      final name = copiedSeason['name'];
+      if (name is String && name.trim().isNotEmpty) {
+        copiedSeason['name'] = '$name (copie)';
+      }
+
+      final newSeasonRef = _firestore.collection('seasons').doc();
+      final batch = _SeasonCopyBatch(_firestore);
+      await batch.set(newSeasonRef, copiedSeason);
+
+      final copiedByPath = <String, DocumentReference<Map<String, dynamic>>>{};
+
+      if (keepPlayers) {
+        await _copySeasonCollection(
+          source: sourceRef.collection('players'),
+          target: newSeasonRef.collection('players'),
+          batch: batch,
+          copiedByPath: copiedByPath,
+        );
+      }
+
+      if (keepOpponents) {
+        await _copySeasonCollection(
+          source: sourceRef.collection('opponents'),
+          target: newSeasonRef.collection('opponents'),
+          batch: batch,
+          copiedByPath: copiedByPath,
+        );
+      }
+
+      if (keepMatches) {
+        await _copySeasonMatches(
+          sourceSeasonRef: sourceRef,
+          newSeasonRef: newSeasonRef,
+          batch: batch,
+          copiedByPath: copiedByPath,
+        );
+      }
+
+      await batch.commit();
+      return true;
+    } catch (e) {
+      return Future.error(e);
+    }
+  }
+
+  Future<void> _copySeasonCollection({
+    required CollectionReference<Map<String, dynamic>> source,
+    required CollectionReference<Map<String, dynamic>> target,
+    required _SeasonCopyBatch batch,
+    required Map<String, DocumentReference<Map<String, dynamic>>> copiedByPath,
+  }) async {
+    final snapshot = await source.get();
+    for (final doc in snapshot.docs) {
+      final newRef = target.doc();
+      copiedByPath[doc.reference.path] = newRef;
+      await batch.set(newRef, Map<String, dynamic>.from(doc.data()));
+    }
+  }
+
+  Future<void> _copySeasonMatches({
+    required DocumentReference<Map<String, dynamic>> sourceSeasonRef,
+    required DocumentReference<Map<String, dynamic>> newSeasonRef,
+    required _SeasonCopyBatch batch,
+    required Map<String, DocumentReference<Map<String, dynamic>>> copiedByPath,
+  }) async {
+    final matches = await sourceSeasonRef.collection('matchs').get();
+    for (final matchDoc in matches.docs) {
+      final matchData = Map<String, dynamic>.from(matchDoc.data());
+      _retargetReference(matchData, 'opponent', copiedByPath);
+
+      final newMatchRef = newSeasonRef.collection('matchs').doc();
+      await batch.set(newMatchRef, matchData);
+
+      final goals = await matchDoc.reference.collection('goals').get();
+      for (final goalDoc in goals.docs) {
+        final goalData = Map<String, dynamic>.from(goalDoc.data());
+        _retargetReference(goalData, 'scorer', copiedByPath);
+        _retargetReference(goalData, 'passer', copiedByPath);
+        await batch.set(newMatchRef.collection('goals').doc(), goalData);
+      }
+
+      final substitutes = await matchDoc.reference.collection('substitutes').get();
+      for (final substituteDoc in substitutes.docs) {
+        final substituteData = Map<String, dynamic>.from(substituteDoc.data());
+        _retargetReference(substituteData, 'playerIn', copiedByPath);
+        _retargetReference(substituteData, 'playerOut', copiedByPath);
+        await batch.set(newMatchRef.collection('substitutes').doc(), substituteData);
+      }
+    }
+  }
+
+  void _retargetReference(
+    Map<String, dynamic> data,
+    String field,
+    Map<String, DocumentReference<Map<String, dynamic>>> copiedByPath,
+  ) {
+    final value = data[field];
+    if (value is DocumentReference) {
+      final copied = copiedByPath[value.path];
+      if (copied != null) data[field] = copied;
+    }
+  }
+}
+
+/// Commits season-copy writes in chunks. Firestore batches accept at most 500 operations.
+class _SeasonCopyBatch {
+  _SeasonCopyBatch(this._firestore);
+
+  final FirebaseFirestore _firestore;
+  WriteBatch? _batch;
+  int _operationCount = 0;
+
+  static const int _maxOperations = 450;
+
+  Future<void> set(DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data) async {
+    _batch ??= _firestore.batch();
+    _batch!.set(ref, data);
+    _operationCount += 1;
+    if (_operationCount >= _maxOperations) {
+      await commit();
+    }
+  }
+
+  Future<void> commit() async {
+    final pending = _batch;
+    final count = _operationCount;
+    _batch = null;
+    _operationCount = 0;
+    if (pending == null || count == 0) return;
+    await pending.commit();
+  }
 }
