@@ -4,6 +4,7 @@ import 'package:flamingo/flamingo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:footrack_front/components/alert_season.dart';
+import 'package:footrack_front/components/profile_avatar.dart';
 import 'package:footrack_front/database/ft_providers.dart';
 import 'package:footrack_front/extensions/date_extensions.dart';
 import 'package:footrack_front/managers/package_manager.dart';
@@ -76,6 +77,9 @@ class _SeasonsListPageState extends ConsumerState<SeasonsListPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text("Vos saisons"),
+        actions: const [
+          ProfileAvatar(),
+        ],
       ),
       body: Container(
         margin: const EdgeInsets.only(bottom: 16.0),

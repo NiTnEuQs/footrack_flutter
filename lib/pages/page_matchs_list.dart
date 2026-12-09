@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:footrack_front/components/alert_match.dart';
+import 'package:footrack_front/components/profile_avatar.dart';
 import 'package:footrack_front/database/ft_providers.dart';
 import 'package:footrack_front/extensions/date_extensions.dart';
 import 'package:footrack_front/extensions/object_extensions.dart';
@@ -83,6 +84,9 @@ class _MatchsListPageState extends ConsumerState<MatchsListPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text("Votre calendrier"),
+        actions: const [
+          ProfileAvatar(),
+        ],
       ),
       body: season == null || matchs.isEmpty
           ? const Center(child: Text("Match non disponible"))
