@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/components/alert_duplicate_season.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
@@ -92,6 +93,28 @@ class _AlertSeasonState extends ConsumerState<AlertSeason> {
         ],
       ),
       actions: [
+        if (widget.season != null)
+          TextButton(
+            onPressed: () async {
+              final season = widget.season;
+              if (season == null) return;
+
+              final duplicated = await showDialog<bool>(
+                context: context,
+                barrierDismissible: false,
+                builder: (context) {
+                  return AlertDuplicateSeason(
+                    season: season,
+                  );
+                },
+              );
+
+              if (duplicated == true && mounted) {
+                Navigator.pop(context);
+              }
+            },
+            child: const Text("Dupliquer"),
+          ),
         if (widget.season != null)
           ElevatedButton(
             onPressed: () {
