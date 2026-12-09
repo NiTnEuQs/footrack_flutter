@@ -18,13 +18,21 @@ class LoadingScreen extends ConsumerWidget {
 
     return setup.when(
       data: (d) {
-        final isUserConnected = ref.watch(isUserConnectedProvider);
+        final user = ref.watch(userStreamProvider);
 
-        if (isUserConnected) {
-          return const ClubsScreen();
-        } else {
-          return const LoginScreen();
-        }
+        return user.when(
+          data: (d) {
+            final isUserConnected = d != null;
+
+            if (isUserConnected) {
+              return const ClubsScreen();
+            } else {
+              return const LoginScreen();
+            }
+          },
+          error: (e, s) => Scaffold(body: GenericError(error: e)),
+          loading: () => const Scaffold(body: GenericLoading()),
+        );
       },
       error: (e, s) => Scaffold(body: GenericError(error: e)),
       loading: () => const Scaffold(body: GenericLoading()),

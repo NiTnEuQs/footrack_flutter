@@ -22,8 +22,12 @@ class Match extends Document<Match> {
     substitutes = Collection(this, MatchKey.substitutes.value);
     squad = Collection(this, MatchKey.squad.value);
 
+    // snapshot is a public field, so a null check on it does not promote.
+    final documentSnapshot = snapshot;
     final Map<String, dynamic>? data =
-        snapshot != null && snapshot.exists ? snapshot.data() : values;
+        documentSnapshot != null && documentSnapshot.exists
+            ? documentSnapshot.data()
+            : values;
     _loadClockFields(data);
 
     init(ref);
