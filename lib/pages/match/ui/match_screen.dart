@@ -5,8 +5,10 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_goal.dart";
 import "package:footrack_front/components/alert_substitute.dart";
 import "package:footrack_front/components/ft_grid_tile.dart";
+import "package:footrack_front/components/match_elapsed_clock.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
+import "package:footrack_front/enums/match_status_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/extensions/club_extension.dart";
@@ -17,6 +19,7 @@ import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
 import "package:footrack_front/pages/squad/ui/squad_screen.dart";
+import "package:footrack_front/utils/match_clock.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
 
 class MatchScreen extends ConsumerStatefulWidget {
@@ -27,6 +30,14 @@ class MatchScreen extends ConsumerStatefulWidget {
 }
 
 class _MatchScreenState extends ConsumerState<MatchScreen> {
+  final MatchClockController _clock = MatchClockController();
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
   void _addGoal() {
     showDialog(
       context: context,
@@ -59,9 +70,40 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         );
   }
 
-  void _startOrPauseMatch() {}
+  void _startOrPauseMatch(Match match) {
+    _commitMatchClock(match, statusAfterStartOrPause(match.getStatus()));
+  }
 
-  void _halfTimeOrStopMatch() {}
+  void _halfTimeOrStopMatch(Match match) {
+    _commitMatchClock(match, statusAfterHalfTimeOrStop(match.getStatus()));
+  }
+
+  void _commitMatchClock(Match match, MatchStatusEnum? next) {
+    if (next == null) return;
+
+    final current = match.getStatus();
+    final stored = current == MatchStatusEnum.none &&
+            next == MatchStatusEnum.playingSecond
+        ? secondHalfElapsed(match.getHalfTime())
+        : Duration(seconds: match.getTime() ?? 0);
+    _clock.sync(next, stored);
+
+    final seconds = _clock.current.inSeconds;
+    final anchor = _clock.segmentStartedAt;
+    match
+      ..status = next.name
+      ..time = seconds
+      ..clockAnchor = anchor;
+    ref.read(dbProvider).updateMatchClock(
+          ref.read(clubChoseProvider)?.id,
+          ref.read(seasonChoseProvider)?.id,
+          match.id,
+          next.name,
+          seconds,
+          anchor,
+        );
+    setState(() {});
+  }
 
   void _editEvent(PlayerEvent? event) {
     if (event is Goal) {
@@ -159,24 +201,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             horizontal: Spacing.xs,
                           ),
                           child: Center(
-                            child: match.getDate().hasPassed()
-                                ? Text(
-                                    match.getResultString(ref),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyLarge
-                                        ?.copyWith(
-                                          color: match.getResultColor(ref),
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                  )
-                                : Text(
-                                    match.getTime() != null
-                                        ? "${match.getTime()}'"
-                                        : "N'a pas encore débuté",
-                                    style:
-                                        Theme.of(context).textTheme.bodyLarge,
-                                  ),
+                            child: _matchTimeLabel(match),
                           ),
                         ),
                         Padding(
@@ -262,12 +287,39 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                     onOpponentGoalLongPress: () {
                       _updateOpponentGoal(max(0, match.getScoreOpponent() - 1));
                     },
-                    onStartClicked: _startOrPauseMatch,
-                    onStopClicked: _halfTimeOrStopMatch,
+                    onStartClicked: () => _startOrPauseMatch(match),
+                    onStopClicked: () => _halfTimeOrStopMatch(match),
                   ),
                 ],
               ),
       ),
+    );
+  }
+
+  Widget _matchTimeLabel(Match match) {
+    final status = match.getStatus();
+    if (status != MatchStatusEnum.none) {
+      return MatchElapsedClock(
+        controller: _clock,
+        status: status,
+        baseSeconds: match.getTime() ?? 0,
+        segmentStartedAt: status.runsClock ? match.clockAnchor : null,
+      );
+    }
+
+    if (match.getDate().hasPassed()) {
+      return Text(
+        match.getResultString(ref),
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: match.getResultColor(ref),
+              fontWeight: FontWeight.bold,
+            ),
+      );
+    }
+
+    return Text(
+      match.getTime() != null ? "${match.getTime()}'" : "N'a pas encore débuté",
+      style: Theme.of(context).textTheme.bodyLarge,
     );
   }
 }
@@ -404,18 +456,26 @@ class MatchDashboard extends StatelessWidget {
           color: Colors.red,
           onLongPress: onOpponentGoalLongPress,
         ),
-        // FTGridTile(
-        //   icon: !match.hasBegun() ? Icons.play_arrow : Icons.pause,
-        //   title: !match.hasBegun() ? "Début" : "Temps mort",
-        //   onTap: onStartClicked,
-        //   enabled: !match.date.hasPassed(add: const Duration(hours: -2)),
-        // ),
-        // FTGridTile(
-        //   icon: !match.hasBegun() ? Icons.looks_two_rounded : Icons.stop,
-        //   title: !match.hasBegun() ? "Mi-temps" : "Fin du match",
-        //   onTap: onStopClicked,
-        //   enabled: !match.date.hasPassed(add: const Duration(hours: -2)),
-        // ),
+        FTGridTile(
+          icon: match.getStatus() == MatchStatusEnum.none
+              ? Icons.play_arrow
+              : Icons.pause,
+          title: match.getStatus() == MatchStatusEnum.none
+              ? "Début"
+              : "Temps mort",
+          onTap: onStartClicked,
+          enabled: !match.getDate().hasPassed(add: const Duration(hours: -2)),
+        ),
+        FTGridTile(
+          icon: match.getStatus() == MatchStatusEnum.none
+              ? Icons.looks_two_rounded
+              : Icons.stop,
+          title: match.getStatus() == MatchStatusEnum.none
+              ? "Mi-temps"
+              : "Fin du match",
+          onTap: onStopClicked,
+          enabled: !match.getDate().hasPassed(add: const Duration(hours: -2)),
+        ),
       ],
     );
   }

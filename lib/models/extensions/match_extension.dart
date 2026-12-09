@@ -1,6 +1,8 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/converters/match_status_converter.dart";
 import "package:footrack_front/converters/match_type_converter.dart";
+import "package:footrack_front/enums/match_status_enum.dart";
 import "package:footrack_front/enums/match_type_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
@@ -19,6 +21,14 @@ extension MatchExtension on Match? {
   DateTime? getDate({DateTime? defaultValue}) => this?.date.toDateTime() ?? defaultValue;
 
   int? getTime({int? defaultValue}) => this?.time ?? defaultValue;
+
+  MatchStatusEnum getStatus({
+    MatchStatusEnum defaultValue = MatchStatusEnum.none,
+  }) =>
+      this?.status?.let((it) => const MatchStatusConverter().fromJson(it)) ??
+      defaultValue;
+
+  int getHalfTime({int defaultValue = 0}) => this?.halfTime ?? defaultValue;
 
   int getScoreOpponent({int defaultValue = 0}) => this?.scoreOpponent ?? defaultValue;
 

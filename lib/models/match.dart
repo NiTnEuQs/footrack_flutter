@@ -22,7 +22,29 @@ class Match extends Document<Match> {
     substitutes = Collection(this, MatchKey.substitutes.value);
     squad = Collection(this, MatchKey.squad.value);
 
+    final Map<String, dynamic>? data =
+        snapshot != null && snapshot.exists ? snapshot.data() : values;
+    _loadClockFields(data);
+
     init(ref);
+  }
+
+  /// When a half is running, this is the moment that segment started.
+  /// Elapsed time is [time] plus the time since this instant. Cleared on pause and stop.
+  DateTime? clockAnchor;
+
+  /// Minute the second half starts, when the document stores `halfTime`.
+  int? halfTime;
+
+  void _loadClockFields(Map<String, dynamic>? data) {
+    final rawAnchor = data?["clockAnchor"];
+    if (rawAnchor is Timestamp) {
+      clockAnchor = rawAnchor.toDate();
+    }
+    final rawHalf = data?["halfTime"];
+    if (rawHalf is int) {
+      halfTime = rawHalf;
+    }
   }
 
   void init(Ref? ref) {
