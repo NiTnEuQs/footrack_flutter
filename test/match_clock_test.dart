@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:footrack_front/components/match_elapsed_clock.dart';
+import 'package:footrack_front/enums/match_status_enum.dart';
+import 'package:footrack_front/utils/match_clock.dart';
+
+void main() {
+  test('elapsed time advances while a half is playing', () {
+    final start = DateTime(2026, 6, 1, 12);
+    final clock = const MatchClock().sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: Duration.zero,
+      now: start,
+    );
+
+    expect(clock.elapsedAt(start), Duration.zero);
+    expect(
+      clock.elapsedAt(start.add(const Duration(seconds: 5))),
+      const Duration(seconds: 5),
+    );
+  });
+
+  test('a rebuild with the same running status does not restart the clock', () {
+    final start = DateTime(2026, 6, 1, 12);
+    final later = start.add(const Duration(seconds: 10));
+    final clock = const MatchClock()
+        .sync(
+          status: MatchStatusEnum.playingFirst,
+          stored: Duration.zero,
+          now: start,
+        )
+        .sync(
+          status: MatchStatusEnum.playingFirst,
+          stored: Duration.zero,
+          now: later,
+        );
+
+    expect(clock.elapsedAt(later), const Duration(seconds: 10));
+  });
+
+  test('pause freezes the clock and resume continues from that time', () {
+    final start = DateTime(2026, 6, 1, 12);
+    final played = const MatchClock().sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: Duration.zero,
+      now: start,
+    );
+    final atPause = start.add(const Duration(seconds: 8));
+    final paused = played.sync(
+      status: MatchStatusEnum.pausedFirst,
+      stored: Duration.zero,
+      now: atPause,
+    );
+
+    expect(paused.elapsedAt(atPause), const Duration(seconds: 8));
+    expect(
+      paused.elapsedAt(atPause.add(const Duration(minutes: 2))),
+      const Duration(seconds: 8),
+    );
+
+    final resumedAt = atPause.add(const Duration(minutes: 2));
+    final resumed = paused.sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: paused.elapsedAt(resumedAt),
+      now: resumedAt,
+    );
+    expect(
+      resumed.elapsedAt(resumedAt.add(const Duration(seconds: 3))),
+      const Duration(seconds: 11),
+    );
+  });
+
+  test('stop freezes the clock', () {
+    final start = DateTime(2026, 6, 1, 12);
+    final played = const MatchClock().sync(
+      status: MatchStatusEnum.playingSecond,
+      stored: const Duration(minutes: 45),
+      now: start,
+    );
+    final stoppedAt = start.add(const Duration(seconds: 12));
+    final stopped = played.sync(
+      status: MatchStatusEnum.finished,
+      stored: Duration.zero,
+      now: stoppedAt,
+    );
+
+    expect(stopped.elapsedAt(stoppedAt), const Duration(minutes: 45, seconds: 12));
+    expect(
+      stopped.elapsedAt(stoppedAt.add(const Duration(minutes: 10))),
+      const Duration(minutes: 45, seconds: 12),
+    );
+    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.playingSecond), MatchStatusEnum.finished);
+    expect(statusAfterStartOrPause(MatchStatusEnum.finished), isNull);
+    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.finished), isNull);
+  });
+
+  test('start and pause follow the current half', () {
+    expect(statusAfterStartOrPause(MatchStatusEnum.none), MatchStatusEnum.playingFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.playingFirst), MatchStatusEnum.pausedFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.pausedFirst), MatchStatusEnum.playingFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.playingSecond), MatchStatusEnum.pausedSecond);
+    expect(statusAfterStartOrPause(MatchStatusEnum.pausedSecond), MatchStatusEnum.playingSecond);
+    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.none), MatchStatusEnum.playingSecond);
+    expect(secondHalfElapsed(45), const Duration(minutes: 45));
+  });
+
+  testWidgets('clock text ticks, then holds on pause and stop', (tester) async {
+    var now = DateTime(2026, 6, 1, 12);
+    final controller = MatchClockController(now: () => now);
+    addTearDown(controller.dispose);
+
+    Future<void> show(MatchStatusEnum status, int baseSeconds) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: MatchElapsedClock(
+            controller: controller,
+            status: status,
+            baseSeconds: baseSeconds,
+          ),
+        ),
+      );
+    }
+
+    await show(MatchStatusEnum.playingFirst, 0);
+    expect(find.text('0:00'), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('0:01'), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('0:02'), findsOneWidget);
+
+    await show(MatchStatusEnum.pausedFirst, 2);
+    expect(find.text('0:02'), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('0:02'), findsOneWidget);
+
+    await show(MatchStatusEnum.finished, 2);
+    expect(find.text('0:02'), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('0:02'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a tick rebuilds the clock and not its parent', (tester) async {
+    var now = DateTime(2026, 6, 1, 12);
+    final controller = MatchClockController(now: () => now);
+    addTearDown(controller.dispose);
+    var parentBuilds = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            parentBuilds++;
+            return MatchElapsedClock(
+              controller: controller,
+              status: MatchStatusEnum.playingFirst,
+              baseSeconds: 0,
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('0:00'), findsOneWidget);
+    final buildsAfterMount = parentBuilds;
+
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('0:01'), findsOneWidget);
+    expect(parentBuilds, buildsAfterMount);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+}

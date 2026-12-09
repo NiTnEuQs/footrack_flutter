@@ -2,7 +2,9 @@ import 'package:flamingo/flamingo.dart';
 import 'package:flamingo_annotation/flamingo_annotation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:footrack_front/converters/match_status_converter.dart';
 import 'package:footrack_front/converters/match_type_converter.dart';
+import 'package:footrack_front/enums/match_status_enum.dart';
 import 'package:footrack_front/enums/match_type_enum.dart';
 import 'package:footrack_front/extensions/snapshot_extensions.dart';
 import 'package:footrack_front/models/goal.dart';
@@ -55,6 +57,8 @@ class Match extends Document<Match> {
 
   @Field()
   String? status;
+
+  MatchStatusEnum getStatus() => const MatchStatusConverter().fromJson(status);
 
   @Field()
   int? halfTime;

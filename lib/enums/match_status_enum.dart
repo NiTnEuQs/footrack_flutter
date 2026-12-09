@@ -9,6 +9,23 @@ enum MatchStatusEnum {
   finished,
 }
 
+extension MatchClockStatus on MatchStatusEnum {
+  /// True only while a half is actually being played.
+  /// Timeouts and a finished match leave the clock frozen.
+  bool get runsClock {
+    switch (this) {
+      case MatchStatusEnum.playingFirst:
+      case MatchStatusEnum.playingSecond:
+        return true;
+      case MatchStatusEnum.none:
+      case MatchStatusEnum.pausedFirst:
+      case MatchStatusEnum.pausedSecond:
+      case MatchStatusEnum.finished:
+        return false;
+    }
+  }
+}
+
 extension MatchStatusEnumExtension on MatchStatusEnum? {
   String format() {
     switch (this) {

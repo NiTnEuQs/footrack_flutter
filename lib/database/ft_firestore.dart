@@ -278,6 +278,23 @@ class DatabaseFirestore {
     }
   }
 
+  // Persist a clock transition. Ticks stay on the device; this writes only
+  // when the match is started, paused, resumed, or stopped.
+  Future<bool> updateMatchClock(String? seasonId, String? matchId, String status, int elapsedSeconds) async {
+    if (seasonId == null) return false;
+    if (matchId == null) return false;
+
+    try {
+      await _firestore.collection('seasons').doc(seasonId).collection("matchs").doc(matchId).update({
+        'status': status,
+        'time': elapsedSeconds,
+      });
+      return true;
+    } catch (e) {
+      return Future.error(e);
+    }
+  }
+
   // Update an Opponent Goal
   Future<bool> updateOpponentGoal(String? seasonId, String? matchId, int? newOpponentGoal) async {
     if (seasonId == null) return false;

@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:footrack_front/components/alert_goal.dart';
 import 'package:footrack_front/components/alert_substitute.dart';
 import 'package:footrack_front/components/ft_grid_tile.dart';
+import 'package:footrack_front/components/match_elapsed_clock.dart';
 import 'package:footrack_front/database/ft_providers.dart';
+import 'package:footrack_front/enums/match_status_enum.dart';
 import 'package:footrack_front/extensions/date_extensions.dart';
 import 'package:footrack_front/extensions/object_extensions.dart';
 import 'package:footrack_front/models/goal.dart';
@@ -14,6 +16,7 @@ import 'package:footrack_front/models/match.dart';
 import 'package:footrack_front/models/opponent.dart';
 import 'package:footrack_front/models/player_event.dart';
 import 'package:footrack_front/models/substitute.dart';
+import 'package:footrack_front/utils/match_clock.dart';
 import 'package:wakelock/wakelock.dart';
 
 class MatchDashboardPage extends ConsumerStatefulWidget {
@@ -26,6 +29,14 @@ class MatchDashboardPage extends ConsumerStatefulWidget {
 }
 
 class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
+  final MatchClockController _clock = MatchClockController();
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
   void _addGoal() {
     showDialog(
       context: context,
@@ -50,9 +61,35 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
 
   void _openTeam() {}
 
-  void _startOrPauseMatch() {}
+  void _startOrPauseMatch(Match match) {
+    _commitMatchClock(match, statusAfterStartOrPause(match.getStatus()));
+  }
 
-  void _halfTimeOrStopMatch() {}
+  void _halfTimeOrStopMatch(Match match) {
+    _commitMatchClock(match, statusAfterHalfTimeOrStop(match.getStatus()));
+  }
+
+  void _commitMatchClock(Match match, MatchStatusEnum? next) {
+    if (next == null) return;
+
+    final current = match.getStatus();
+    final stored = current == MatchStatusEnum.none && next == MatchStatusEnum.playingSecond
+        ? secondHalfElapsed(match.getHalfTime())
+        : Duration(seconds: match.time ?? 0);
+    _clock.sync(next, stored);
+
+    final seconds = _clock.current.inSeconds;
+    match
+      ..status = next.name
+      ..time = seconds;
+    ref.read(dbProvider).updateMatchClock(
+          ref.read(seasonChoseProvider)?.id,
+          match.id,
+          next.name,
+          seconds,
+        );
+    setState(() {});
+  }
 
   void _editEvent(PlayerEvent? event) {
     if (event is Goal) {
@@ -138,16 +175,7 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 8.0),
                           child: Center(
-                            child: match.date.hasPassed()
-                                ? Text(
-                                    match.resultString(ref),
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: match.resultColor(ref),
-                                    ),
-                                  )
-                                : Text(match.time != null ? "${match.time}'" : "N'a pas encore débuté"),
+                            child: _matchTimeLabel(match),
                           ),
                         ),
                         Padding(
@@ -215,10 +243,10 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
                       _openTeam();
                     },
                     onStartClicked: () {
-                      _startOrPauseMatch();
+                      _startOrPauseMatch(match);
                     },
                     onStopClicked: () {
-                      _halfTimeOrStopMatch();
+                      _halfTimeOrStopMatch(match);
                     },
                     onOpponentGoalClicked: () {
                       if (match.scoreOpponent == null) return;
@@ -235,6 +263,30 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
               ),
       ),
     );
+  }
+
+  Widget _matchTimeLabel(Match match) {
+    final status = match.getStatus();
+    if (status != MatchStatusEnum.none) {
+      return MatchElapsedClock(
+        controller: _clock,
+        status: status,
+        baseSeconds: match.time ?? 0,
+      );
+    }
+
+    if (match.date.hasPassed()) {
+      return Text(
+        match.resultString(ref),
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          color: match.resultColor(ref),
+        ),
+      );
+    }
+
+    return Text(match.time != null ? "${match.time}'" : "N'a pas encore débuté");
   }
 }
 
