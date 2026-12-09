@@ -70,6 +70,29 @@ void main() {
     );
   });
 
+  test('a running clock reopens from the saved segment start', () {
+    final started = DateTime(2026, 6, 1, 12);
+    final reopened = started.add(const Duration(minutes: 3, seconds: 4));
+    final clock = const MatchClock().sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: const Duration(seconds: 20),
+      now: reopened,
+      segmentStartedAt: started,
+    );
+
+    expect(clock.elapsedAt(reopened), const Duration(minutes: 3, seconds: 24));
+
+    final paused = clock.sync(
+      status: MatchStatusEnum.pausedFirst,
+      stored: Duration.zero,
+      now: reopened,
+    );
+    expect(
+      paused.elapsedAt(reopened.add(const Duration(minutes: 5))),
+      const Duration(minutes: 3, seconds: 24),
+    );
+  });
+
   test('stop freezes the clock', () {
     final start = DateTime(2026, 6, 1, 12);
     final played = const MatchClock().sync(
@@ -147,6 +170,29 @@ void main() {
     expect(find.text('0:02'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reopening a running clock shows the saved elapsed time', (tester) async {
+    final started = DateTime(2026, 6, 1, 12);
+    final now = started.add(const Duration(seconds: 9));
+    final controller = MatchClockController(now: () => now);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MatchElapsedClock(
+          controller: controller,
+          status: MatchStatusEnum.playingFirst,
+          baseSeconds: 15,
+          segmentStartedAt: started,
+        ),
+      ),
+    );
+
+    expect(find.text('0:24'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
   });
 
   testWidgets('a tick rebuilds the clock and not its parent', (tester) async {

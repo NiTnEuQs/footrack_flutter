@@ -10,6 +10,7 @@ class MatchElapsedClock extends StatefulWidget {
     required this.controller,
     required this.status,
     required this.baseSeconds,
+    this.segmentStartedAt,
   }) : super(key: key);
 
   final MatchClockController controller;
@@ -17,6 +18,9 @@ class MatchElapsedClock extends StatefulWidget {
 
   /// Elapsed seconds already stored on the match (`Match.time`).
   final int baseSeconds;
+
+  /// When the current running segment began. Null while paused or stopped.
+  final DateTime? segmentStartedAt;
 
   @override
   State<MatchElapsedClock> createState() => _MatchElapsedClockState();
@@ -32,13 +36,17 @@ class _MatchElapsedClockState extends State<MatchElapsedClock> {
   @override
   void didUpdateWidget(MatchElapsedClock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.status != widget.status || oldWidget.baseSeconds != widget.baseSeconds) {
+    if (oldWidget.status != widget.status || oldWidget.baseSeconds != widget.baseSeconds || oldWidget.segmentStartedAt != widget.segmentStartedAt) {
       _sync();
     }
   }
 
   void _sync() {
-    widget.controller.sync(widget.status, Duration(seconds: widget.baseSeconds));
+    widget.controller.sync(
+      widget.status,
+      Duration(seconds: widget.baseSeconds),
+      segmentStartedAt: widget.segmentStartedAt,
+    );
   }
 
   @override

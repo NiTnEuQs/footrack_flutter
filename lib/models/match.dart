@@ -24,7 +24,20 @@ class Match extends Document<Match> {
     goals = Collection(this, MatchKey.goals.value);
     substitutes = Collection(this, MatchKey.substitutes.value);
 
+    final Map<String, dynamic>? data = snapshot != null && snapshot.exists ? snapshot.data() : values;
+    _loadClockAnchor(data);
     init(ref);
+  }
+
+  /// When a half is running, this is the moment that segment started.
+  /// Elapsed time is [time] plus the time since this instant. Cleared on pause and stop.
+  DateTime? clockAnchor;
+
+  void _loadClockAnchor(Map<String, dynamic>? data) {
+    final raw = data?['clockAnchor'];
+    if (raw is Timestamp) {
+      clockAnchor = raw.toDate();
+    }
   }
 
   void init(WidgetRef? ref) {

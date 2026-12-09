@@ -79,14 +79,17 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
     _clock.sync(next, stored);
 
     final seconds = _clock.current.inSeconds;
+    final anchor = _clock.segmentStartedAt;
     match
       ..status = next.name
-      ..time = seconds;
+      ..time = seconds
+      ..clockAnchor = anchor;
     ref.read(dbProvider).updateMatchClock(
           ref.read(seasonChoseProvider)?.id,
           match.id,
           next.name,
           seconds,
+          anchor,
         );
     setState(() {});
   }
@@ -272,6 +275,7 @@ class _MatchDashboardPageState extends ConsumerState<MatchDashboardPage> {
         controller: _clock,
         status: status,
         baseSeconds: match.time ?? 0,
+        segmentStartedAt: status.runsClock ? match.clockAnchor : null,
       );
     }
 

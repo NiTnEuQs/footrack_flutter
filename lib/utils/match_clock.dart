@@ -86,6 +86,7 @@ class MatchClock {
     required MatchStatusEnum status,
     required Duration stored,
     required DateTime now,
+    DateTime? segmentStartedAt,
   }) {
     if (initialized && status == this.status) return this;
 
@@ -93,7 +94,7 @@ class MatchClock {
       return MatchClock(
         status: status,
         accumulated: stored,
-        segmentStartedAt: now,
+        segmentStartedAt: segmentStartedAt ?? now,
         initialized: true,
       );
     }
@@ -130,8 +131,15 @@ class MatchClockController {
 
   bool get isRunning => _clock.isRunning;
 
-  void sync(MatchStatusEnum status, Duration stored) {
-    final next = _clock.sync(status: status, stored: stored, now: _now());
+  DateTime? get segmentStartedAt => _clock.segmentStartedAt;
+
+  void sync(MatchStatusEnum status, Duration stored, {DateTime? segmentStartedAt}) {
+    final next = _clock.sync(
+      status: status,
+      stored: stored,
+      now: _now(),
+      segmentStartedAt: segmentStartedAt,
+    );
     if (identical(next, _clock)) return;
     _clock = next;
     _alignTimer();

@@ -280,7 +280,15 @@ class DatabaseFirestore {
 
   // Persist a clock transition. Ticks stay on the device; this writes only
   // when the match is started, paused, resumed, or stopped.
-  Future<bool> updateMatchClock(String? seasonId, String? matchId, String status, int elapsedSeconds) async {
+  // [segmentStartedAt] is set while a half is running so a later open can
+  // recover the elapsed time. It is removed when the clock is paused or stopped.
+  Future<bool> updateMatchClock(
+    String? seasonId,
+    String? matchId,
+    String status,
+    int elapsedSeconds,
+    DateTime? segmentStartedAt,
+  ) async {
     if (seasonId == null) return false;
     if (matchId == null) return false;
 
@@ -288,6 +296,7 @@ class DatabaseFirestore {
       await _firestore.collection('seasons').doc(seasonId).collection("matchs").doc(matchId).update({
         'status': status,
         'time': elapsedSeconds,
+        'clockAnchor': segmentStartedAt == null ? FieldValue.delete() : Timestamp.fromDate(segmentStartedAt),
       });
       return true;
     } catch (e) {
