@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_squad_player.dart";
+import "package:footrack_front/components/profile_avatar.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
 import "package:footrack_front/models/squad_player.dart";
@@ -52,6 +53,9 @@ class _SquadScreenState extends ConsumerState<SquadScreen> {
             "Votre effectif",
             style: Theme.of(context).textTheme.titleLarge,
           ),
+          actions: const [
+            ProfileAvatar(),
+          ],
         ),
         body: SquadPageView(
           squad: squad,

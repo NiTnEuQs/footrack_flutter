@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/components/profile_avatar.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/pages/account/ui/account_screen.dart";
@@ -44,6 +45,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onPressed: _openAccount,
             icon: const Icon(Icons.face),
           ),
+          const ProfileAvatar(),
         ],
       ),
       body: HomePageView(

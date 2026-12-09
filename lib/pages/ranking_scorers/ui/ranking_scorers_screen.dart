@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/components/profile_avatar.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
@@ -70,6 +71,9 @@ class _RankingScorersScreenState extends ConsumerState<RankingScorersScreen> {
           "Buteurs",
           style: Theme.of(context).textTheme.titleLarge,
         ),
+        actions: const [
+          ProfileAvatar(),
+        ],
       ),
       body: _listScorers.isEmpty
           ? Center(
