@@ -107,24 +107,76 @@ void main() {
       now: stoppedAt,
     );
 
-    expect(stopped.elapsedAt(stoppedAt), const Duration(minutes: 45, seconds: 12));
+    expect(
+        stopped.elapsedAt(stoppedAt), const Duration(minutes: 45, seconds: 12));
     expect(
       stopped.elapsedAt(stoppedAt.add(const Duration(minutes: 10))),
       const Duration(minutes: 45, seconds: 12),
     );
-    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.playingSecond), MatchStatusEnum.finished);
+    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.playingSecond),
+        MatchStatusEnum.finished);
     expect(statusAfterStartOrPause(MatchStatusEnum.finished), isNull);
     expect(statusAfterHalfTimeOrStop(MatchStatusEnum.finished), isNull);
   });
 
   test("start and pause follow the current half", () {
-    expect(statusAfterStartOrPause(MatchStatusEnum.none), MatchStatusEnum.playingFirst);
-    expect(statusAfterStartOrPause(MatchStatusEnum.playingFirst), MatchStatusEnum.pausedFirst);
-    expect(statusAfterStartOrPause(MatchStatusEnum.pausedFirst), MatchStatusEnum.playingFirst);
-    expect(statusAfterStartOrPause(MatchStatusEnum.playingSecond), MatchStatusEnum.pausedSecond);
-    expect(statusAfterStartOrPause(MatchStatusEnum.pausedSecond), MatchStatusEnum.playingSecond);
-    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.none), MatchStatusEnum.playingSecond);
+    expect(statusAfterStartOrPause(MatchStatusEnum.none),
+        MatchStatusEnum.playingFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.playingFirst),
+        MatchStatusEnum.pausedFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.pausedFirst),
+        MatchStatusEnum.playingFirst);
+    expect(statusAfterStartOrPause(MatchStatusEnum.playingSecond),
+        MatchStatusEnum.pausedSecond);
+    expect(statusAfterStartOrPause(MatchStatusEnum.pausedSecond),
+        MatchStatusEnum.playingSecond);
+    expect(statusAfterHalfTimeOrStop(MatchStatusEnum.none),
+        MatchStatusEnum.playingSecond);
+    expect(halfTimeOrStopLabel(MatchStatusEnum.none), "Mi-temps");
     expect(secondHalfElapsed(45), const Duration(minutes: 45));
+  });
+
+  test("half time stays available until the second half starts", () {
+    expect(
+      statusAfterHalfTimeOrStop(MatchStatusEnum.playingFirst),
+      MatchStatusEnum.playingSecond,
+    );
+    expect(
+      statusAfterHalfTimeOrStop(MatchStatusEnum.pausedFirst),
+      MatchStatusEnum.playingSecond,
+    );
+    expect(halfTimeOrStopLabel(MatchStatusEnum.playingFirst), "Mi-temps");
+    expect(halfTimeOrStopLabel(MatchStatusEnum.pausedFirst), "Mi-temps");
+    expect(
+      statusAfterHalfTimeOrStop(MatchStatusEnum.playingSecond),
+      MatchStatusEnum.finished,
+    );
+    expect(
+      statusAfterHalfTimeOrStop(MatchStatusEnum.pausedSecond),
+      MatchStatusEnum.finished,
+    );
+    expect(halfTimeOrStopLabel(MatchStatusEnum.playingSecond), "Fin du match");
+    expect(halfTimeOrStopLabel(MatchStatusEnum.pausedSecond), "Fin du match");
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.playingFirst,
+        next: MatchStatusEnum.playingSecond,
+        storedSeconds: 0,
+        liveSeconds: 23 * 60 + 10,
+        halfTimeMinutes: 45,
+      ),
+      23 * 60 + 10,
+    );
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.none,
+        next: MatchStatusEnum.playingSecond,
+        storedSeconds: 0,
+        liveSeconds: 0,
+        halfTimeMinutes: 45,
+      ),
+      45 * 60,
+    );
   });
 
   testWidgets("clock text ticks, then holds on pause and stop", (tester) async {
@@ -172,7 +224,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets("reopening a running clock shows the saved elapsed time", (tester) async {
+  testWidgets("reopening a running clock shows the saved elapsed time",
+      (tester) async {
     final started = DateTime(2026, 6, 1, 12);
     final now = started.add(const Duration(seconds: 9));
     final controller = MatchClockController(now: () => now);

@@ -14,6 +14,13 @@ enum PitchOrientation {
   horizontalInverted,
 }
 
+PitchOrientation pitchOrientationFromStorage(String? raw) {
+  for (final orientation in PitchOrientation.values) {
+    if (orientation.name == raw) return orientation;
+  }
+  return PitchOrientation.vertical;
+}
+
 PitchOrientation nextPitchOrientation(PitchOrientation orientation) {
   switch (orientation) {
     case PitchOrientation.vertical:

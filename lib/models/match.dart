@@ -48,6 +48,12 @@ class Match extends Document<Match> {
   /// Formation id such as `4-4-2` or `1-2-1`. The pitch format lives on the season.
   String? formation;
 
+  /// [PitchOrientation.name]. Missing values stay on the vertical view.
+  String? pitchOrientation;
+
+  /// True when the match screen hides the date and team names.
+  bool compactPitch = false;
+
   void _loadClockFields(Map<String, dynamic>? data) {
     final rawAnchor = data?["clockAnchor"];
     if (rawAnchor is Timestamp) {
@@ -61,6 +67,11 @@ class Match extends Document<Match> {
     if (rawFormation is String && rawFormation.isNotEmpty) {
       formation = rawFormation;
     }
+    final rawOrientation = data?["pitchOrientation"];
+    if (rawOrientation is String && rawOrientation.isNotEmpty) {
+      pitchOrientation = rawOrientation;
+    }
+    compactPitch = data?["compactPitch"] == true;
   }
 
   void init(Ref? ref) {

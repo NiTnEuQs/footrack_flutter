@@ -17,9 +17,13 @@ class AlertSquadPlayer extends ConsumerStatefulWidget {
   const AlertSquadPlayer({
     super.key,
     this.squadPlayer,
+    this.keepOpen = false,
   });
 
   final SquadPlayer? squadPlayer;
+
+  /// After a successful add, stay open so another player can be picked.
+  final bool keepOpen;
 
   @override
   ConsumerState<AlertSquadPlayer> createState() => _AlertSquadPlayerState();
@@ -27,6 +31,7 @@ class AlertSquadPlayer extends ConsumerStatefulWidget {
 
 class _AlertSquadPlayerState extends ConsumerState<AlertSquadPlayer> {
   String? _playerRefPath;
+  final Set<String> _justAdded = {};
 
   @override
   void initState() {
@@ -46,13 +51,18 @@ class _AlertSquadPlayerState extends ConsumerState<AlertSquadPlayer> {
         .nonNulls;
 
     List<Pair<String, String>> squadList = players
-        .where((player) => !squad.contains(player.reference.path))
+        .where(
+          (player) =>
+              !squad.contains(player.reference.path) &&
+              !_justAdded.contains(player.reference.path),
+        )
         .map((e) => Pair(e.reference.path, e.getName()))
         .toList()
       ..sort(comparePairSecondAsc);
 
-    if (widget.squadPlayer == null) {
-      _playerRefPath ??= squadList.firstOrNull?.first;
+    if (widget.squadPlayer == null &&
+        !squadList.any((item) => item.first == _playerRefPath)) {
+      _playerRefPath = squadList.firstOrNull?.first;
     }
 
     return AlertDialog(
@@ -73,22 +83,29 @@ class _AlertSquadPlayerState extends ConsumerState<AlertSquadPlayer> {
                         alignment: Alignment.centerLeft,
                         child: const Text("Pas de joueur"),
                       )
-                    : DropdownButton(
-                        isExpanded: true,
-                        value: _playerRefPath,
-                        items: squadList.map<DropdownMenuItem<String>>(
-                            (Pair<String, String> value) {
-                          return DropdownMenuItem<String>(
-                            value: value.first,
-                            child: Text(value.second ?? ""),
-                          );
-                        }).toList(),
-                        onChanged: (String? value) {
-                          setState(() {
-                            _playerRefPath = value;
-                          });
-                        },
-                      ),
+                    : squadList.isEmpty
+                        ? Container(
+                            height: Spacing.xl4,
+                            alignment: Alignment.centerLeft,
+                            child: const Text(
+                                "Tous les joueurs sont sur la feuille"),
+                          )
+                        : DropdownButton(
+                            isExpanded: true,
+                            value: _playerRefPath,
+                            items: squadList.map<DropdownMenuItem<String>>(
+                                (Pair<String, String> value) {
+                              return DropdownMenuItem<String>(
+                                value: value.first,
+                                child: Text(value.second ?? ""),
+                              );
+                            }).toList(),
+                            onChanged: (String? value) {
+                              setState(() {
+                                _playerRefPath = value;
+                              });
+                            },
+                          ),
               ),
             ],
           ),
@@ -145,47 +162,57 @@ class _AlertSquadPlayerState extends ConsumerState<AlertSquadPlayer> {
             child: const Text("Enlever"),
           ),
         ElevatedButton(
-          onPressed: () {
-            var match = ref.watch(matchChoseProvider);
-            var squad = match.getSquad(ref);
-            var playerIds = squad.map((e) => e.player?.id);
-            var squadPlayer = SquadPlayer()
-              ..player = _playerRefPath
-                  ?.let((it) => FirebaseFirestore.instance.doc(it));
+          onPressed: widget.squadPlayer == null && squadList.isEmpty
+              ? null
+              : () {
+                  var match = ref.watch(matchChoseProvider);
+                  var squad = match.getSquad(ref);
+                  var playerIds = squad.map((e) => e.player?.id);
+                  var squadPlayer = SquadPlayer()
+                    ..player = _playerRefPath
+                        ?.let((it) => FirebaseFirestore.instance.doc(it));
 
-            if (widget.squadPlayer != null) {
-              ref.read(dbProvider).editSquadPlayer(
-                    ref.watch(clubChoseProvider)?.id,
-                    ref.watch(seasonChoseProvider)?.id,
-                    ref.watch(matchChoseProvider)?.id,
-                    widget.squadPlayer!.id,
-                    squadPlayer,
-                  );
+                  if (widget.squadPlayer != null) {
+                    ref.read(dbProvider).editSquadPlayer(
+                          ref.watch(clubChoseProvider)?.id,
+                          ref.watch(seasonChoseProvider)?.id,
+                          ref.watch(matchChoseProvider)?.id,
+                          widget.squadPlayer!.id,
+                          squadPlayer,
+                        );
 
-              Navigator.pop(context);
-            } else if (!playerIds.contains(squadPlayer.player?.id)) {
-              ref.read(dbProvider).addNewSquadPlayer(
-                    ref.watch(clubChoseProvider)?.id,
-                    ref.watch(seasonChoseProvider)?.id,
-                    ref.watch(matchChoseProvider)?.id,
-                    squadPlayer,
-                  );
+                    Navigator.pop(context);
+                  } else if (!playerIds.contains(squadPlayer.player?.id)) {
+                    ref.read(dbProvider).addNewSquadPlayer(
+                          ref.watch(clubChoseProvider)?.id,
+                          ref.watch(seasonChoseProvider)?.id,
+                          ref.watch(matchChoseProvider)?.id,
+                          squadPlayer,
+                        );
 
-              Navigator.pop(context);
-            } else {
-              Navigator.pop(context);
+                    if (widget.keepOpen) {
+                      setState(() {
+                        final added = squadPlayer.player?.path;
+                        if (added != null) _justAdded.add(added);
+                        _playerRefPath = null;
+                      });
+                    } else {
+                      Navigator.pop(context);
+                    }
+                  } else {
+                    Navigator.pop(context);
 
-              showDialog(
-                context: context,
-                builder: (context) {
-                  return const AlertDialog(
-                    title: Text("Attention"),
-                    content: Text("Ce joueur est déjà dans l'effectif"),
-                  );
+                    showDialog(
+                      context: context,
+                      builder: (context) {
+                        return const AlertDialog(
+                          title: Text("Attention"),
+                          content: Text("Ce joueur est déjà dans l'effectif"),
+                        );
+                      },
+                    );
+                  }
                 },
-              );
-            }
-          },
           child: Text(widget.squadPlayer != null ? "Modifier" : "Ajouter"),
         ),
       ],

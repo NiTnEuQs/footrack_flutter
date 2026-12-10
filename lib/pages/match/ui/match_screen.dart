@@ -14,7 +14,9 @@ import "package:footrack_front/enums/player_roles_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/extensions/club_extension.dart";
+import "package:footrack_front/models/extensions/match_card_extension.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
+import "package:footrack_front/models/extensions/match_foul_extension.dart";
 import "package:footrack_front/models/extensions/opponent_extension.dart";
 import "package:footrack_front/models/extensions/player_extension.dart";
 import "package:footrack_front/models/extensions/squad_player_extension.dart";
@@ -23,6 +25,7 @@ import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/match_card.dart";
 import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent_goal.dart";
+import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
@@ -45,7 +48,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
   final LiveUndoHandle _undo = LiveUndoHandle();
   late final TabController _tabs;
   int _playerDrags = 0;
-  bool _compactHeader = false;
+  bool? _compactOverride;
 
   @override
   void initState() {
@@ -205,10 +208,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     if (next == null) return;
 
     final current = match.getStatus();
-    final stored =
-        current == MatchStatusEnum.none && next == MatchStatusEnum.playingSecond
-            ? secondHalfElapsed(match.getHalfTime())
-            : Duration(seconds: match.getTime() ?? 0);
+    final stored = Duration(
+      seconds: storedSecondsForClockChange(
+        current: current,
+        next: next,
+        storedSeconds: match.getTime() ?? 0,
+        liveSeconds: _liveElapsed(match).inSeconds,
+        halfTimeMinutes: match.getHalfTime(),
+      ),
+    );
     _clock.sync(next, stored);
 
     final seconds = _clock.current.inSeconds;
@@ -234,16 +242,26 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     } else if (event is Substitute) {
       _editSubstitute(event);
     } else if (event is MatchCard) {
-      _editMinute(
+      final match = _currentMatch();
+      if (match == null) return;
+      _editDiscipline(
+        match: match,
         title: "Modifier le carton",
         minute: event.getTime(),
-        save: (minute) => _patchCardMinute(event.id, minute),
+        playerPath: event.player?.path,
+        playerName: event.getPlayer(ref).getName(defaultValue: "Joueur"),
+        save: (edit) => _patchCard(event.id, edit),
       );
     } else if (event is MatchFoul) {
-      _editMinute(
+      final match = _currentMatch();
+      if (match == null) return;
+      _editDiscipline(
+        match: match,
         title: "Modifier la faute",
         minute: event.getTime(),
-        save: (minute) => _patchFoulMinute(event.id, minute),
+        playerPath: event.player?.path,
+        playerName: event.getPlayer(ref).getName(defaultValue: "Joueur"),
+        save: (edit) => _patchFoul(event.id, edit),
       );
     } else if (event is OpponentGoal) {
       _editMinute(
@@ -268,21 +286,90 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     await save(next);
   }
 
-  Future<void> _patchCardMinute(String id, int minute) {
+  Match? _currentMatch() {
+    final season = ref.read(seasonChoseProvider);
+    final matchChose = ref.read(matchChoseProvider);
+    return season?.let(
+      (it) => ref
+          .read(it.matchsProvider)
+          .where((match) => match.id == matchChose?.id)
+          .firstOrNull,
+    );
+  }
+
+  List<EventPlayerChoice> _sheetPlayers(
+    Match match, {
+    String? currentPath,
+    String? currentName,
+  }) {
+    final choices = <EventPlayerChoice>[];
+    final seen = <String>{};
+    for (final squadPlayer in match.getSquad(ref)) {
+      final person = squadPlayer.getPlayer(ref);
+      if (person.getRole() != PlayerRoleEnum.player) continue;
+      final path = squadPlayer.player?.path;
+      if (path == null || path.isEmpty || !seen.add(path)) continue;
+      choices.add(
+        EventPlayerChoice(
+          path: path,
+          name: person.getName(defaultValue: "Joueur"),
+        ),
+      );
+    }
+    if (currentPath != null &&
+        currentPath.isNotEmpty &&
+        seen.add(currentPath)) {
+      choices.add(
+        EventPlayerChoice(
+          path: currentPath,
+          name: currentName ?? "Joueur",
+        ),
+      );
+    }
+    choices.sort((a, b) => a.name.compareTo(b.name));
+    return choices;
+  }
+
+  Future<void> _editDiscipline({
+    required Match match,
+    required String title,
+    required int? minute,
+    required String? playerPath,
+    required String? playerName,
+    required Future<void> Function(RecordedEventEdit edit) save,
+  }) async {
+    final edit = await showEventEditor(
+      context,
+      title: title,
+      minute: minute,
+      playerPath: playerPath,
+      players: _sheetPlayers(
+        match,
+        currentPath: playerPath,
+        currentName: playerName,
+      ),
+    );
+    if (edit == null) return;
+    await save(edit);
+  }
+
+  Future<void> _patchCard(String id, RecordedEventEdit edit) {
     return _commit(
       LiveChange(
         patchCardId: id,
-        patchCardMinute: minute,
+        patchCardMinute: edit.minute,
         patchCardMinuteSet: true,
+        patchCardPlayerPath: edit.playerPath,
       ),
     );
   }
 
-  Future<void> _patchFoulMinute(String id, int minute) {
+  Future<void> _patchFoul(String id, RecordedEventEdit edit) {
     return _commit(
       LiveChange(
         patchFoulId: id,
-        patchFoulMinute: minute,
+        patchFoulMinute: edit.minute,
+        patchFoulPlayerPath: edit.playerPath,
       ),
     );
   }
@@ -303,6 +390,37 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
           ref.read(matchChoseProvider)?.id,
           change,
         );
+  }
+
+  bool _isCompact(Match match) {
+    final override = _compactOverride;
+    if (override == null || override == match.compactPitch) {
+      return match.compactPitch;
+    }
+    return override;
+  }
+
+  Future<void> _toggleCompact(Match match) async {
+    final next = !_isCompact(match);
+    setState(() => _compactOverride = next);
+    try {
+      await _commit(LiveChange(compactPitch: next));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _compactOverride = !next);
+    }
+  }
+
+  Duration _liveElapsed(Match match) {
+    final status = match.getStatus();
+    final stored = Duration(seconds: match.getTime() ?? 0);
+    if (!status.runsClock) return stored;
+    if (_clock.isRunning && _clock.status == status) return _clock.current;
+    final anchor = match.clockAnchor;
+    if (anchor == null) return stored;
+    final delta = DateTime.now().difference(anchor);
+    if (delta.isNegative) return stored;
+    return stored + delta;
   }
 
   int? _eventMinute(Match match) {
@@ -362,7 +480,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       onPopInvokedWithResult: _onWillPop,
       child: Scaffold(
         appBar: AppBar(
-          title: _compactHeader && match != null
+          title: match != null && _isCompact(match)
               ? _compactTitle(match)
               : Text(
                   opponent.getName(),
@@ -378,7 +496,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
               )
             : Column(
                 children: [
-                  if (!_compactHeader)
+                  if (!_isCompact(match))
                     Padding(
                       padding:
                           const EdgeInsets.symmetric(vertical: Spacing.xs2),
@@ -483,11 +601,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                           match: match,
                           undoHandle: _undo,
                           clock: _clock,
-                          compact: _compactHeader,
+                          compact: _isCompact(match),
                           onPlayerDragChanged: _onPlayerDragChanged,
-                          onToggleCompact: () => setState(
-                            () => _compactHeader = !_compactHeader,
-                          ),
+                          onToggleCompact: () => _toggleCompact(match),
+                          onOpponentGoal: () => _addOpponentGoal(match),
                         ),
                         EventsListPage(
                           events: <PlayerEvent>[
@@ -538,6 +655,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
+        ),
+        const SizedBox(width: Spacing.s),
+        Flexible(
+          child: Text(
+            match.getOpponent(ref).getName(defaultValue: "Adversaire"),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         ),
       ],
     );
@@ -698,19 +824,6 @@ String _startOrPauseTitle(MatchStatusEnum status) {
   }
 }
 
-String _stopTitle(MatchStatusEnum status) {
-  switch (status) {
-    case MatchStatusEnum.none:
-      return "Mi-temps";
-    case MatchStatusEnum.playingFirst:
-    case MatchStatusEnum.pausedFirst:
-    case MatchStatusEnum.playingSecond:
-    case MatchStatusEnum.pausedSecond:
-    case MatchStatusEnum.finished:
-      return "Fin du match";
-  }
-}
-
 class _MatchBar extends StatelessWidget {
   const _MatchBar({
     required this.match,
@@ -748,10 +861,10 @@ class _MatchBar extends StatelessWidget {
                         : onStart,
                   ),
                   _BarButton(
-                    icon: status == MatchStatusEnum.none
+                    icon: halfTimeOrStopLabel(status) == "Mi-temps"
                         ? Icons.timelapse
                         : Icons.stop,
-                    label: _stopTitle(status),
+                    label: halfTimeOrStopLabel(status),
                     onPressed: statusAfterHalfTimeOrStop(status) == null
                         ? null
                         : onStop,
@@ -820,13 +933,23 @@ class _BarButton extends StatelessWidget {
   }
 }
 
-class _MatchSummary extends ConsumerWidget {
+enum _SummaryOrder { goals, assists }
+
+class _MatchSummary extends ConsumerStatefulWidget {
   const _MatchSummary({required this.match});
 
   final Match match;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MatchSummary> createState() => _MatchSummaryState();
+}
+
+class _MatchSummaryState extends ConsumerState<_MatchSummary> {
+  _SummaryOrder _order = _SummaryOrder.goals;
+
+  @override
+  Widget build(BuildContext context) {
+    final match = widget.match;
     final goals = match.getGoals(ref);
     final squad = match
         .getSquad(ref)
@@ -834,21 +957,77 @@ class _MatchSummary extends ConsumerWidget {
           (player) => player.getPlayer(ref).getRole() == PlayerRoleEnum.player,
         )
         .toList();
+    int tally(String? path, _SummaryOrder order) {
+      switch (order) {
+        case _SummaryOrder.goals:
+          return goals.where((goal) => goal.scorer?.path == path).length;
+        case _SummaryOrder.assists:
+          return goals
+              .where(
+                (goal) => !goal.passerPending && goal.passer?.path == path,
+              )
+              .length;
+      }
+    }
+
     squad.sort((a, b) {
+      final aPath = a.player?.path;
+      final bPath = b.player?.path;
+      final byPrimary = tally(bPath, _order).compareTo(tally(aPath, _order));
+      if (byPrimary != 0) return byPrimary;
+      final other = _order == _SummaryOrder.goals
+          ? _SummaryOrder.assists
+          : _SummaryOrder.goals;
+      final byOther = tally(bPath, other).compareTo(tally(aPath, other));
+      if (byOther != 0) return byOther;
       final aCreated = a.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
       final bCreated = b.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
       final byDate = (aCreated ?? 1 << 62).compareTo(bCreated ?? 1 << 62);
       if (byDate != 0) return byDate;
       return a.getPlayer(ref).getName().compareTo(b.getPlayer(ref).getName());
     });
-    if (squad.isEmpty) {
-      return Center(
-        child: Text(
-          "Aucun joueur",
-          style: Theme.of(context).textTheme.bodyMedium,
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.s,
+            Spacing.xs,
+            Spacing.s,
+            0,
+          ),
+          child: SegmentedButton<_SummaryOrder>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: _SummaryOrder.goals,
+                label: Text("Buts"),
+              ),
+              ButtonSegment(
+                value: _SummaryOrder.assists,
+                label: Text("Passes"),
+              ),
+            ],
+            selected: {_order},
+            onSelectionChanged: (selected) {
+              setState(() => _order = selected.first);
+            },
+          ),
         ),
-      );
-    }
+        Expanded(
+          child: squad.isEmpty
+              ? Center(
+                  child: Text(
+                    "Aucun joueur",
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                )
+              : _summaryList(squad, goals),
+        ),
+      ],
+    );
+  }
+
+  Widget _summaryList(List<SquadPlayer> squad, List<Goal> goals) {
     return ListView.separated(
       itemCount: squad.length,
       separatorBuilder: (_, __) => Container(

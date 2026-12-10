@@ -5,6 +5,8 @@
 class LiveChange {
   const LiveChange({
     this.formation,
+    this.pitchOrientation,
+    this.compactPitch,
     this.slots = const {},
     this.createGoal = false,
     this.scorerPath,
@@ -31,6 +33,7 @@ class LiveChange {
     this.patchCardId,
     this.patchCardMinute,
     this.patchCardMinuteSet = false,
+    this.patchCardPlayerPath,
     this.patchSinBinServed = false,
     this.createFoul = false,
     this.foulPlayerPath,
@@ -38,6 +41,7 @@ class LiveChange {
     this.deleteFoulId,
     this.patchFoulId,
     this.patchFoulMinute,
+    this.patchFoulPlayerPath,
     this.createOpponentGoal = false,
     this.opponentGoalMinute,
     this.deleteOpponentGoalId,
@@ -49,6 +53,13 @@ class LiveChange {
   });
 
   final String? formation;
+
+  /// [PitchOrientation.name] saved on the match, the same way as [formation].
+  final String? pitchOrientation;
+
+  /// Fullscreen pitch. Null leaves the stored value alone.
+  final bool? compactPitch;
+
   final Map<String, int?> slots;
 
   final bool createGoal;
@@ -80,6 +91,7 @@ class LiveChange {
   final String? patchCardId;
   final int? patchCardMinute;
   final bool patchCardMinuteSet;
+  final String? patchCardPlayerPath;
   final bool patchSinBinServed;
 
   final bool createFoul;
@@ -88,6 +100,7 @@ class LiveChange {
   final String? deleteFoulId;
   final String? patchFoulId;
   final int? patchFoulMinute;
+  final String? patchFoulPlayerPath;
 
   final bool createOpponentGoal;
   final int? opponentGoalMinute;
@@ -108,6 +121,8 @@ class LiveChange {
     if (slots.isEmpty || benchSinceSeconds != null) return this;
     return LiveChange(
       formation: formation,
+      pitchOrientation: pitchOrientation,
+      compactPitch: compactPitch,
       slots: slots,
       createGoal: createGoal,
       scorerPath: scorerPath,
@@ -134,6 +149,7 @@ class LiveChange {
       patchCardId: patchCardId,
       patchCardMinute: patchCardMinute,
       patchCardMinuteSet: patchCardMinuteSet,
+      patchCardPlayerPath: patchCardPlayerPath,
       patchSinBinServed: patchSinBinServed,
       createFoul: createFoul,
       foulPlayerPath: foulPlayerPath,
@@ -141,6 +157,7 @@ class LiveChange {
       deleteFoulId: deleteFoulId,
       patchFoulId: patchFoulId,
       patchFoulMinute: patchFoulMinute,
+      patchFoulPlayerPath: patchFoulPlayerPath,
       createOpponentGoal: createOpponentGoal,
       opponentGoalMinute: opponentGoalMinute,
       deleteOpponentGoalId: deleteOpponentGoalId,

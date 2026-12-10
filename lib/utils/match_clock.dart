@@ -35,19 +35,69 @@ MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
   }
 }
 
-/// "Mi-temps" before kickoff, "Fin du match" once the match has begun.
+/// "Mi-temps" until the second half has started, then "Fin du match".
 MatchStatusEnum? statusAfterHalfTimeOrStop(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
-      return MatchStatusEnum.playingSecond;
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.pausedFirst:
+      return MatchStatusEnum.playingSecond;
     case MatchStatusEnum.playingSecond:
     case MatchStatusEnum.pausedSecond:
       return MatchStatusEnum.finished;
     case MatchStatusEnum.finished:
       return null;
   }
+}
+
+/// Label of the stop button. Half time stays available through the first half.
+String halfTimeOrStopLabel(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.none:
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.pausedFirst:
+      return "Mi-temps";
+    case MatchStatusEnum.playingSecond:
+    case MatchStatusEnum.pausedSecond:
+    case MatchStatusEnum.finished:
+      return "Fin du match";
+  }
+}
+
+/// True once the match has started and until it is finished, pause included.
+bool matchIsUnderway(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.playingSecond:
+    case MatchStatusEnum.pausedSecond:
+      return true;
+    case MatchStatusEnum.none:
+    case MatchStatusEnum.finished:
+      return false;
+  }
+}
+
+/// Seconds written when the clock status changes.
+///
+/// Skipping to the second half before kickoff lands on [halfTimeMinutes].
+/// Calling half time during the first half keeps [liveSeconds].
+int storedSecondsForClockChange({
+  required MatchStatusEnum current,
+  required MatchStatusEnum next,
+  required int storedSeconds,
+  required int liveSeconds,
+  required int halfTimeMinutes,
+}) {
+  if (current == MatchStatusEnum.none &&
+      next == MatchStatusEnum.playingSecond) {
+    return secondHalfElapsed(halfTimeMinutes).inSeconds;
+  }
+  final halfTimeFromFirst = (current == MatchStatusEnum.playingFirst ||
+          current == MatchStatusEnum.pausedFirst) &&
+      next == MatchStatusEnum.playingSecond;
+  if (halfTimeFromFirst) return liveSeconds < 0 ? 0 : liveSeconds;
+  return storedSeconds < 0 ? 0 : storedSeconds;
 }
 
 /// Elapsed time derived from the match status.
@@ -119,7 +169,8 @@ class MatchClockController {
   final DateTime Function() _now;
   final Duration tickEvery;
 
-  final StreamController<Duration> _elapsed = StreamController<Duration>.broadcast();
+  final StreamController<Duration> _elapsed =
+      StreamController<Duration>.broadcast();
   MatchClock _clock = const MatchClock();
   Timer? _timer;
 
@@ -133,7 +184,8 @@ class MatchClockController {
 
   DateTime? get segmentStartedAt => _clock.segmentStartedAt;
 
-  void sync(MatchStatusEnum status, Duration stored, {DateTime? segmentStartedAt}) {
+  void sync(MatchStatusEnum status, Duration stored,
+      {DateTime? segmentStartedAt}) {
     final next = _clock.sync(
       status: status,
       stored: stored,

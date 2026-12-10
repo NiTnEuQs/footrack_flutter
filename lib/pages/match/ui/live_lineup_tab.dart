@@ -63,6 +63,7 @@ class LiveLineupTab extends ConsumerStatefulWidget {
     this.compact = false,
     this.onPlayerDragChanged,
     this.onToggleCompact,
+    this.onOpponentGoal,
   });
 
   final Match match;
@@ -71,6 +72,7 @@ class LiveLineupTab extends ConsumerStatefulWidget {
   final bool compact;
   final ValueChanged<bool>? onPlayerDragChanged;
   final VoidCallback? onToggleCompact;
+  final VoidCallback? onOpponentGoal;
 
   @override
   ConsumerState<LiveLineupTab> createState() => _LiveLineupTabState();
@@ -90,7 +92,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   final Set<String> _servingSinBins = {};
   final Set<String> _servedSinBins = {};
   bool _busy = false;
-  PitchOrientation _orientation = PitchOrientation.vertical;
+  PitchOrientation? _orientationOverride;
   StreamSubscription<Duration>? _clockTicks;
 
   @override
@@ -255,70 +257,83 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
               Spacing.xs,
               Spacing.xs2,
             ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: PitchBoard(
-                    slots: marks,
-                    playersBySlot: playersBySlot,
-                    orientation: _orientation,
-                    highlightedPlayerId: pending?.scorer?.path,
-                    onTapPlayer:
-                        enabled ? (id) => _onTapPlayer(id, pending) : (_) {},
-                    onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
-                    onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
-                    onDragChanged: widget.onPlayerDragChanged,
-                  ),
-                ),
-                Positioned(
-                  top: 2,
-                  left: 2,
-                  child: _PitchOverlayButton(
-                    tooltip: "Formation",
-                    onPressed: enabled
-                        ? () => _pickFormation(sheet.format, sheet.formation)
-                        : null,
-                    child: Text(
-                      sheet.formation.id,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final orientation = _orientationOf();
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: PitchBoard(
+                        slots: marks,
+                        playersBySlot: playersBySlot,
+                        orientation: orientation,
+                        highlightedPlayerId: pending?.scorer?.path,
+                        onTapPlayer: enabled
+                            ? (id) => _onTapPlayer(id, pending)
+                            : (_) {},
+                        onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
+                        onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
+                        onDragChanged: widget.onPlayerDragChanged,
                       ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  top: 2,
-                  right: 2,
-                  child: _PitchOverlayButton(
-                    tooltip: "Tourner le terrain",
-                    onPressed: () => setState(
-                      () => _orientation = nextPitchOrientation(_orientation),
+                    Positioned(
+                      top: 2,
+                      left: 2,
+                      child: _PitchOverlayButton(
+                        tooltip: "Formation",
+                        onPressed: enabled
+                            ? () =>
+                                _pickFormation(sheet.format, sheet.formation)
+                            : null,
+                        child: Text(
+                          sheet.formation.id,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.screen_rotation,
-                      size: 18,
-                      color: Colors.white,
+                    Positioned(
+                      top: 2,
+                      right: 2,
+                      child: _PitchOverlayButton(
+                        tooltip: "Tourner le terrain",
+                        onPressed: _cycleOrientation,
+                        child: const Icon(
+                          Icons.screen_rotation,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  right: 2,
-                  bottom: 2,
-                  child: _PitchOverlayButton(
-                    tooltip: "Plein écran",
-                    onPressed: widget.onToggleCompact,
-                    child: Icon(
-                      widget.compact ? Icons.fullscreen_exit : Icons.fullscreen,
-                      size: 18,
-                      color: Colors.white,
+                    _opponentGoalButton(
+                      constraints: constraints,
+                      marks: marks,
+                      orientation: orientation,
+                      enabled: enabled && widget.onOpponentGoal != null,
                     ),
-                  ),
-                ),
-              ],
+                    Positioned(
+                      right: 2,
+                      bottom: 2,
+                      child: _PitchOverlayButton(
+                        tooltip: "Plein écran",
+                        onPressed: widget.onToggleCompact,
+                        child: Icon(
+                          widget.compact
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -333,6 +348,74 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           onDragChanged: widget.onPlayerDragChanged,
         ),
       ],
+    );
+  }
+
+  PitchOrientation _orientationOf() {
+    final stored = pitchOrientationFromStorage(widget.match.pitchOrientation);
+    final override = _orientationOverride;
+    if (override == null || override == stored) return stored;
+    return override;
+  }
+
+  void _cycleOrientation() {
+    final previous = _orientationOf();
+    final next = nextPitchOrientation(previous);
+    setState(() => _orientationOverride = next);
+    _send(
+      LiveChange(pitchOrientation: next.name),
+    ).then((result) {
+      if (!mounted || result != null) return;
+      setState(() => _orientationOverride = previous);
+      _toast("Impossible d'enregistrer la vue");
+    }, onError: (_) {
+      if (!mounted) return;
+      setState(() => _orientationOverride = previous);
+      _toast("Impossible d'enregistrer la vue");
+    });
+  }
+
+  Widget _opponentGoalButton({
+    required BoxConstraints constraints,
+    required List<PitchSlot> marks,
+    required PitchOrientation orientation,
+    required bool enabled,
+  }) {
+    final keeper = marks.where((slot) => slot.goalkeeper).firstOrNull;
+    if (keeper == null) return const SizedBox.shrink();
+    final width = constraints.maxWidth;
+    final height = constraints.maxHeight;
+    final point = orientPitchPoint(keeper.x, keeper.y, orientation);
+    const buttonWidth = 116.0;
+    const buttonHeight = 28.0;
+    final centerX = point.x * width;
+    final chipBottom = point.y * height + PitchBoard.chipHeight / 2;
+    var top = chipBottom + 4;
+    if (top + buttonHeight > height) top = height - buttonHeight;
+    if (top < 0) top = 0;
+    var left = centerX - buttonWidth / 2;
+    if (left < 0) left = 0;
+    if (left + buttonWidth > width) {
+      left = width > buttonWidth ? width - buttonWidth : 0;
+    }
+    return Positioned(
+      left: left,
+      top: top,
+      width: buttonWidth,
+      height: buttonHeight,
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFFC62828),
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFC62828).withAlpha(90),
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(buttonWidth, buttonHeight),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+        onPressed: enabled ? widget.onOpponentGoal : null,
+        child: const Text("But adverse", maxLines: 1),
+      ),
     );
   }
 
@@ -784,7 +867,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   void _addSquadPlayer() {
     showDialog<void>(
       context: context,
-      builder: (_) => const AlertSquadPlayer(),
+      builder: (_) => const AlertSquadPlayer(keepOpen: true),
     );
   }
 
@@ -1435,7 +1518,7 @@ class _BenchLabel extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: Container(
-        constraints: const BoxConstraints(minWidth: 72, maxWidth: 120),
+        constraints: const BoxConstraints(minWidth: 72, maxWidth: 140),
         margin: const EdgeInsets.symmetric(vertical: Spacing.xs3),
         padding: const EdgeInsets.symmetric(
           horizontal: Spacing.xs,
@@ -1512,7 +1595,7 @@ class _BenchLabel extends StatelessWidget {
               )
             else if (player.benchMinutes != null)
               Text(
-                "${player.benchMinutes}'",
+                "${player.benchMinutes}' sur le banc",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
