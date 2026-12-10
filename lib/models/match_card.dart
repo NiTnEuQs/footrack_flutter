@@ -30,6 +30,15 @@ class MatchCard extends PlayerEvent<MatchCard> {
   /// Pitch slot to restore if this card is undone. Null when they were benched.
   int? slotBefore;
 
+  /// Futsal first yellow: two match minutes off the pitch.
+  bool sinBin = false;
+
+  /// Match elapsed seconds when the exclusion started.
+  int? sinBinStartedAtSeconds;
+
+  /// The two minutes have elapsed, or the exclusion was superseded.
+  bool sinBinServed = false;
+
   void _loadExtras() {
     final documentSnapshot = snapshot;
     final Map<String, dynamic>? data =
@@ -39,6 +48,14 @@ class MatchCard extends PlayerEvent<MatchCard> {
     final rawColor = data?["color"];
     if (rawColor is String && rawColor.isNotEmpty) color = rawColor;
     sentOff = data?["sentOff"] == true;
+    sinBin = data?["sinBin"] == true;
+    sinBinServed = data?["sinBinServed"] == true;
+    final rawStarted = data?["sinBinStartedAt"];
+    if (rawStarted is int) {
+      sinBinStartedAtSeconds = rawStarted;
+    } else if (rawStarted is num) {
+      sinBinStartedAtSeconds = rawStarted.toInt();
+    }
     final rawSlot = data?["slotBefore"];
     if (rawSlot is int) {
       slotBefore = rawSlot;
@@ -99,11 +116,10 @@ class MatchCard extends PlayerEvent<MatchCard> {
 
   @override
   Widget getSubtitle(WidgetRef ref) {
-    if (!sentOff) return const SizedBox.shrink();
-    return Text(
-      "Expulsion",
-      style: Theme.of(ref.context).textTheme.labelMedium,
-    );
+    final style = Theme.of(ref.context).textTheme.labelMedium;
+    if (sentOff) return Text("Expulsion", style: style);
+    if (sinBin) return Text("Exclusion 2 min", style: style);
+    return const SizedBox.shrink();
   }
 
   @override

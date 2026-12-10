@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_squad_player.dart";
@@ -19,6 +21,7 @@ import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/match_card.dart";
 import "package:footrack_front/models/match_foul.dart";
+import "package:footrack_front/models/opponent_goal.dart";
 import "package:footrack_front/models/player.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
@@ -26,7 +29,9 @@ import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/domain/live_lineup.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
+import "package:footrack_front/pages/match/domain/pitch_orientation.dart";
 import "package:footrack_front/pages/match/ui/pitch_board.dart";
+import "package:footrack_front/utils/match_clock.dart";
 import "package:footrack_front/pages/match/ui/player_action_dialog.dart";
 
 /// Published by the live tab so the shared match bar can undo the latest action.
@@ -54,12 +59,18 @@ class LiveLineupTab extends ConsumerStatefulWidget {
     super.key,
     required this.match,
     required this.undoHandle,
+    required this.clock,
+    this.compact = false,
     this.onPlayerDragChanged,
+    this.onToggleCompact,
   });
 
   final Match match;
   final LiveUndoHandle undoHandle;
+  final MatchClockController clock;
+  final bool compact;
   final ValueChanged<bool>? onPlayerDragChanged;
+  final VoidCallback? onToggleCompact;
 
   @override
   ConsumerState<LiveLineupTab> createState() => _LiveLineupTabState();
@@ -75,11 +86,36 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   final Set<String> _pendingSentOff = {};
   Map<String, int>? _optimisticSlots;
   String? _optimisticFormation;
+  final Map<String, int> _benchSinceOverride = {};
+  final Set<String> _servingSinBins = {};
+  final Set<String> _servedSinBins = {};
   bool _busy = false;
-  bool _sidewaysPitch = false;
+  PitchOrientation _orientation = PitchOrientation.vertical;
+  StreamSubscription<Duration>? _clockTicks;
 
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTicks = widget.clock.elapsed.listen((_) {
+      if (!mounted) return;
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkSinBins();
+      });
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkSinBins();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTicks?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,12 +125,15 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     final subs = _subs(watch: true);
     final cards = _mergedCards(_cardDocs(watch: true));
     final fouls = _mergedFouls(_foulDocs(watch: true));
+    final opponentGoals = _opponentGoals(watch: true);
     final format = _format(watch: true);
     final sheet = _sheetOf(squad, format);
     final marks = slotsOf(sheet.formation);
     final pending = _pendingGoal(goals);
     final cardColors = <String, List<CardColor>>{};
     final sentOff = sentOffPlayerIds(cards);
+    final elapsed = _elapsedSeconds();
+    final matchStarted = _matchStarted();
     for (final card in cards) {
       cardColors.putIfAbsent(card.playerId, () => []).add(card.color);
     }
@@ -105,6 +144,18 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     int assistsOf(String playerId) => goals
         .where((goal) => !goal.passerPending && goal.passer?.path == playerId)
         .length;
+    String? sinBinLabelOf(String playerId) {
+      if (sentOff.contains(playerId)) return null;
+      final card = _activeSinBin(cards, playerId, elapsed);
+      if (card == null) return null;
+      final startedAt = card.sinBinStartedAtSeconds ?? elapsed;
+      return formatSinBinCountdown(
+        sinBinRemainingSeconds(
+          startedAtSeconds: startedAt,
+          elapsedSeconds: elapsed,
+        ),
+      );
+    }
 
     final playersBySlot = <int, PitchPlayer>{};
     sheet.slots.forEach((playerId, slot) {
@@ -132,6 +183,16 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             goals: goalsOf(player.player!.path),
             assists: assistsOf(player.player!.path),
             sentOff: sentOff.contains(player.player!.path),
+            sinBinLabel: sinBinLabelOf(player.player!.path),
+            benchMinutes: benchStintMinutes(
+              onBench: true,
+              sentOff: sentOff.contains(player.player!.path),
+              sinBinActive: sinBinLabelOf(player.player!.path) != null,
+              matchStarted: matchStarted,
+              elapsedSeconds: elapsed,
+              benchSinceSeconds:
+                  _benchSinceOverride[player.player!.path] ?? player.benchSince,
+            ),
           ),
     ];
 
@@ -162,6 +223,14 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       placements: _placements,
       cards: cards,
       fouls: fouls,
+      opponentGoals: [
+        for (final goal in opponentGoals)
+          StoredOpponentGoal(
+            id: goal.id,
+            minute: goal.getTime(),
+            createdAtMillis: goal.createdAt?.millisecondsSinceEpoch ?? 0,
+          ),
+      ],
       name: nameOf,
     );
 
@@ -172,12 +241,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
 
     return Column(
       children: [
-        _TacticsBar(
-          format: sheet.format,
-          formation: sheet.formation,
-          enabled: enabled,
-          onFormation: _onFormation,
-        ),
         if (pending != null)
           _PasserBar(
             scorer: nameOf(pending.scorer?.path ?? ""),
@@ -195,27 +258,64 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: RotatedBox(
-                    quarterTurns: _sidewaysPitch ? 1 : 0,
-                    child: PitchBoard(
-                      slots: marks,
-                      playersBySlot: playersBySlot,
-                      highlightedPlayerId: pending?.scorer?.path,
-                      onTapPlayer:
-                          enabled ? (id) => _onTapPlayer(id, pending) : (_) {},
-                      onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
-                      onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
-                      onDragChanged: widget.onPlayerDragChanged,
+                  child: PitchBoard(
+                    slots: marks,
+                    playersBySlot: playersBySlot,
+                    orientation: _orientation,
+                    highlightedPlayerId: pending?.scorer?.path,
+                    onTapPlayer:
+                        enabled ? (id) => _onTapPlayer(id, pending) : (_) {},
+                    onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
+                    onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
+                    onDragChanged: widget.onPlayerDragChanged,
+                  ),
+                ),
+                Positioned(
+                  top: 2,
+                  left: 2,
+                  child: _PitchOverlayButton(
+                    tooltip: "Formation",
+                    onPressed: enabled
+                        ? () => _pickFormation(sheet.format, sheet.formation)
+                        : null,
+                    child: Text(
+                      sheet.formation.id,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
                 Positioned(
                   top: 2,
                   right: 2,
-                  child: _PitchOrientationButton(
-                    sideways: _sidewaysPitch,
-                    onPressed: () =>
-                        setState(() => _sidewaysPitch = !_sidewaysPitch),
+                  child: _PitchOverlayButton(
+                    tooltip: "Tourner le terrain",
+                    onPressed: () => setState(
+                      () => _orientation = nextPitchOrientation(_orientation),
+                    ),
+                    child: const Icon(
+                      Icons.screen_rotation,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: _PitchOverlayButton(
+                    tooltip: "Plein écran",
+                    onPressed: widget.onToggleCompact,
+                    child: Icon(
+                      widget.compact ? Icons.fullscreen_exit : Icons.fullscreen,
+                      size: 18,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ],
@@ -337,7 +437,119 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
 
   void _showSlots(Map<String, int> slots) {
     if (!mounted) return;
-    setState(() => _optimisticSlots = Map<String, int>.of(slots));
+    final previous = _optimisticSlots ??
+        _sheetOf(_squad(watch: false), _format(watch: false)).slots;
+    final elapsed = _elapsedSeconds();
+    setState(() {
+      _optimisticSlots = Map<String, int>.of(slots);
+      for (final id in previous.keys) {
+        if (!slots.containsKey(id)) _benchSinceOverride[id] = elapsed;
+      }
+      for (final id in slots.keys) {
+        _benchSinceOverride.remove(id);
+      }
+    });
+  }
+
+  bool _matchStarted() => widget.match.getStatus() != MatchStatusEnum.none;
+
+  int _elapsedSeconds() {
+    final status = widget.match.getStatus();
+    if (status.runsClock && widget.clock.isRunning) {
+      return widget.clock.current.inSeconds;
+    }
+    return widget.match.getTime() ?? 0;
+  }
+
+  List<OpponentGoal> _opponentGoals({required bool watch}) {
+    final goals = watch
+        ? widget.match.getOpponentGoals(ref)
+        : ref.read(widget.match.opponentGoalsProvider);
+    return goals;
+  }
+
+  StoredCard? _activeSinBin(
+    List<StoredCard> cards,
+    String playerId,
+    int elapsed,
+  ) {
+    for (final card in cards) {
+      if (card.playerId != playerId ||
+          !card.sinBin ||
+          card.sinBinServed ||
+          _servedSinBins.contains(card.id)) {
+        continue;
+      }
+      final startedAt = card.sinBinStartedAtSeconds;
+      if (startedAt == null) return card;
+      if (sinBinRemainingSeconds(
+            startedAtSeconds: startedAt,
+            elapsedSeconds: elapsed,
+          ) >
+          0) {
+        return card;
+      }
+    }
+    return null;
+  }
+
+  void _checkSinBins() {
+    if (_busy) return;
+    final cards = _mergedCards(_cardDocs(watch: false));
+    final sentOff = sentOffPlayerIds(cards);
+    final elapsed = _elapsedSeconds();
+    for (final card in cards) {
+      if (!card.sinBin ||
+          card.sinBinServed ||
+          _servedSinBins.contains(card.id) ||
+          sentOff.contains(card.playerId)) {
+        continue;
+      }
+      if (_servingSinBins.contains(card.id)) continue;
+      final startedAt = card.sinBinStartedAtSeconds;
+      if (startedAt == null) continue;
+      if (sinBinRemainingSeconds(
+            startedAtSeconds: startedAt,
+            elapsedSeconds: elapsed,
+          ) >
+          0) {
+        continue;
+      }
+      _servingSinBins.add(card.id);
+      _finishSinBin(card, startedAt + sinBinLengthSeconds);
+    }
+  }
+
+  Future<void> _finishSinBin(StoredCard card, int benchFrom) async {
+    final squad = _squad(watch: false);
+    final sheet = _sheetOf(squad, _format(watch: false));
+    final next = lineupAfterCardUndo(
+      slots: sheet.slots,
+      playerId: card.playerId,
+      sentOff: false,
+      sinBin: true,
+      slotBefore: card.slotBefore,
+    );
+    final returned = next[card.playerId] != null;
+    final squadId = sheet.squadIdByPlayerPath[card.playerId];
+    if (returned) _showSlots(next);
+    final saved = await _run(
+      () => _send(
+        LiveChange(
+          slots: returned ? _writes(sheet, next) : const {},
+          patchCardId: card.id,
+          patchSinBinServed: true,
+          benchSinceOnly:
+              !returned && squadId != null ? {squadId: benchFrom} : const {},
+        ),
+      ),
+    );
+    _servingSinBins.remove(card.id);
+    if (saved == null) {
+      if (returned) _showSlots(sheet.slots);
+      return;
+    }
+    _servedSinBins.add(card.id);
   }
 
   void _showFormation(String formationId) {
@@ -393,6 +605,9 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           createdAtMillis: card.createdAt?.millisecondsSinceEpoch ?? 0,
           sentOff: card.sentOff,
           slotBefore: card.slotBefore,
+          sinBin: card.sinBin,
+          sinBinStartedAtSeconds: card.sinBinStartedAtSeconds,
+          sinBinServed: card.sinBinServed,
         ),
       );
     }
@@ -497,9 +712,18 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   }
 
   Set<String> _lockedIds() {
+    final cards = _mergedCards(_cardDocs(watch: false));
+    final elapsed = _elapsedSeconds();
+    final sinBinned = <String>{};
+    for (final card in cards) {
+      if (_activeSinBin(cards, card.playerId, elapsed) != null) {
+        sinBinned.add(card.playerId);
+      }
+    }
     return {
-      ...sentOffPlayerIds(_mergedCards(_cardDocs(watch: false))),
+      ...sentOffPlayerIds(cards),
       ..._pendingSentOff,
+      ...sinBinned,
     };
   }
 
@@ -614,6 +838,36 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     }
   }
 
+  Future<void> _pickFormation(
+    PitchFormat format,
+    FormationSpec current,
+  ) async {
+    final chosen = await showDialog<FormationSpec>(
+      context: context,
+      builder: (context) {
+        return SimpleDialog(
+          title: const Text("Formation"),
+          children: [
+            for (final item in formationsFor(format))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, item),
+                child: Text(
+                  item.id,
+                  style: TextStyle(
+                    fontWeight: item.id == current.id
+                        ? FontWeight.w800
+                        : FontWeight.w500,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+    if (chosen == null) return;
+    await _onFormation(chosen);
+  }
+
   Future<void> _onFormation(FormationSpec formation) async {
     final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
     if (formation.id == sheet.formation.id) return;
@@ -656,31 +910,36 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     final sheet = _sheetOf(squad, _format(watch: false));
     final existing = colorsOf(_mergedCards(_cardDocs(watch: false)), playerId);
     final decision = planCard(
+      format: _format(watch: false),
       slots: sheet.slots,
       playerId: playerId,
       color: color,
       existingColors: existing,
     );
-    if (decision.sentOff) {
+    if (decision.leavesPitch) {
       _showSlots(decision.slots);
-      setState(() => _pendingSentOff.add(playerId));
+      if (decision.sentOff) setState(() => _pendingSentOff.add(playerId));
     }
     final minute = _minute();
+    final elapsed = _elapsedSeconds();
     final saved = await _run(
       () => _send(
         LiveChange(
-          slots: decision.sentOff ? _writes(sheet, decision.slots) : const {},
+          slots:
+              decision.leavesPitch ? _writes(sheet, decision.slots) : const {},
           createCard: true,
           cardPlayerPath: playerId,
           cardColor: color.storageValue,
           cardMinute: minute,
           cardSentOff: decision.sentOff,
+          cardSinBin: decision.sinBin,
+          cardSinBinStartedAtSeconds: decision.sinBin ? elapsed : null,
           cardSlotBefore: decision.slotBefore,
         ),
       ),
     );
     if (saved == null) {
-      if (decision.sentOff) {
+      if (decision.leavesPitch) {
         _showSlots(sheet.slots);
         setState(() => _pendingSentOff.remove(playerId));
       }
@@ -699,6 +958,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           createdAtMillis: DateTime.now().millisecondsSinceEpoch,
           sentOff: decision.sentOff,
           slotBefore: decision.slotBefore,
+          sinBin: decision.sinBin,
+          sinBinStartedAtSeconds: decision.sinBin ? elapsed : null,
         ),
       );
     });
@@ -821,6 +1082,10 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         final foulId = row.foulId;
         if (foulId == null) return;
         await _undoFoul(foulId);
+      case HistoryKind.opponentGoal:
+        final goalId = row.opponentGoalId;
+        if (goalId == null) return;
+        await _undoOpponentGoal(goalId);
     }
   }
 
@@ -832,14 +1097,16 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       slots: sheet.slots,
       playerId: card.playerId,
       sentOff: card.sentOff,
+      sinBin: card.sinBin && !card.sinBinServed,
       slotBefore: card.slotBefore,
     );
-    if (card.sentOff) _showSlots(next);
+    final restore = card.sentOff || (card.sinBin && !card.sinBinServed);
+    if (restore) _showSlots(next);
     setState(() => _hiddenCards.add(cardId));
     final saved = await _run(
       () => _send(
         LiveChange(
-          slots: card.sentOff ? _writes(sheet, next) : const {},
+          slots: restore ? _writes(sheet, next) : const {},
           deleteCardId: cardId,
         ),
       ),
@@ -847,7 +1114,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     if (saved != null) return;
     if (!mounted) return;
     setState(() => _hiddenCards.remove(cardId));
-    if (card.sentOff) _showSlots(sheet.slots);
+    if (restore) _showSlots(sheet.slots);
   }
 
   StoredCard? _cardById(String cardId) {
@@ -858,6 +1125,19 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       if (card.id == cardId) return card;
     }
     return null;
+  }
+
+  Future<void> _undoOpponentGoal(String goalId) async {
+    final current = widget.match.getScoreOpponent();
+    final next = current > 0 ? current - 1 : 0;
+    await _run(
+      () => _send(
+        LiveChange(
+          deleteOpponentGoalId: goalId,
+          opponentScore: next,
+        ),
+      ),
+    );
   }
 
   Future<void> _undoFoul(String foulId) async {
@@ -898,7 +1178,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           ref.read(clubChoseProvider)?.id,
           ref.read(seasonChoseProvider)?.id,
           widget.match.id,
-          change,
+          change.withBenchSince(_elapsedSeconds()),
         );
   }
 
@@ -941,53 +1221,6 @@ class _LineupSheet {
   final FormationSpec formation;
   final Map<String, int> slots;
   final Map<String, String> squadIdByPlayerPath;
-}
-
-class _TacticsBar extends StatelessWidget {
-  const _TacticsBar({
-    required this.format,
-    required this.formation,
-    required this.enabled,
-    required this.onFormation,
-  });
-
-  final PitchFormat format;
-  final FormationSpec formation;
-  final bool enabled;
-  final ValueChanged<FormationSpec> onFormation;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding:
-          const EdgeInsets.fromLTRB(Spacing.xs, Spacing.xs2, Spacing.xs, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final item in formationsFor(format))
-                  Padding(
-                    padding: const EdgeInsets.only(right: Spacing.xs),
-                    child: ChoiceChip(
-                      label: Text(item.id),
-                      selected: item.id == formation.id,
-                      onSelected: !enabled
-                          ? null
-                          : (selected) {
-                              if (selected) onFormation(item);
-                            },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _PasserBar extends StatelessWidget {
@@ -1061,33 +1294,44 @@ class _BenchBar extends StatelessWidget {
             onAcceptWithDetails: (details) => onDropOnBench(details.data),
             builder: (context, candidate, rejected) {
               final hot = candidate.isNotEmpty;
-              return Container(
-                width: 56,
-                margin: const EdgeInsets.only(left: Spacing.xs),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: hot
-                      ? Theme.of(context).colorScheme.primaryContainer
-                      : Theme.of(context).colorScheme.surfaceContainerHighest,
+              return Material(
+                color: hot
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: onAddPlayer,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: hot
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).dividerColor,
+                  child: Container(
+                    width: 56,
+                    margin: const EdgeInsets.only(left: Spacing.xs),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: hot
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context).dividerColor,
+                      ),
+                    ),
+                    child: const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.person_add, size: 18),
+                        SizedBox(height: 2),
+                        Text(
+                          "Banc",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                child: const Text(
-                  "Banc",
-                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
               );
             },
-          ),
-          IconButton(
-            tooltip: "Ajouter un joueur",
-            onPressed: onAddPlayer,
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.person_add),
           ),
           Expanded(
             child: players.isEmpty
@@ -1107,7 +1351,9 @@ class _BenchBar extends StatelessWidget {
                       final player = players[index];
                       return _BenchChip(
                         player: player,
-                        enabled: enabled && !player.sentOff,
+                        enabled: enabled &&
+                            !player.sentOff &&
+                            player.sinBinLabel == null,
                         onTap: onTapPlayer == null
                             ? null
                             : () => onTapPlayer!(player.id),
@@ -1146,10 +1392,11 @@ class _BenchChip extends StatelessWidget {
           enabled && details.data != player.id,
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
-        return Draggable<String>(
+        return LongPressDraggable<String>(
           data: player.id,
           maxSimultaneousDrags: enabled ? 1 : 0,
-          dragAnchorStrategy: pointerDragAnchorStrategy,
+          dragAnchorStrategy: feedbackAboveFinger,
+          hapticFeedbackOnStart: true,
           onDragStarted: () => onDragChanged?.call(true),
           onDragEnd: (_) => onDragChanged?.call(false),
           feedback: _BenchLabel(player: player, lifting: true),
@@ -1250,6 +1497,29 @@ class _BenchLabel extends StatelessWidget {
                   color: highlighted ? Colors.white : const Color(0xFFC62828),
                   fontWeight: FontWeight.w700,
                 ),
+              )
+            else if (player.sinBinLabel != null)
+              Text(
+                player.sinBinLabel!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  height: 1.1,
+                  color: highlighted ? Colors.white : const Color(0xFFF9A825),
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            else if (player.benchMinutes != null)
+              Text(
+                "${player.benchMinutes}'",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.1,
+                  color: highlighted ? Colors.white : null,
+                ),
               ),
           ],
         ),
@@ -1258,32 +1528,35 @@ class _BenchLabel extends StatelessWidget {
   }
 }
 
-class _PitchOrientationButton extends StatelessWidget {
-  const _PitchOrientationButton({
-    required this.sideways,
+class _PitchOverlayButton extends StatelessWidget {
+  const _PitchOverlayButton({
+    required this.tooltip,
     required this.onPressed,
+    required this.child,
   });
 
-  final bool sideways;
-  final VoidCallback onPressed;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: const Color(0xAA000000),
-      shape: const CircleBorder(),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: IconButton(
-        tooltip: sideways ? "Terrain vertical" : "Terrain horizontal",
-        onPressed: onPressed,
-        icon: Icon(
-          sideways ? Icons.stay_current_portrait : Icons.stay_current_landscape,
-          size: 18,
+      child: InkWell(
+        onTap: onPressed,
+        child: Tooltip(
+          message: tooltip,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: child,
+            ),
+          ),
         ),
-        color: Colors.white,
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.all(6),
-        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       ),
     );
   }

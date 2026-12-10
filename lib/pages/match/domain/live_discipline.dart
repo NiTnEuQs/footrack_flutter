@@ -75,6 +75,9 @@ class StoredCard {
     required this.createdAtMillis,
     required this.sentOff,
     this.slotBefore,
+    this.sinBin = false,
+    this.sinBinStartedAtSeconds,
+    this.sinBinServed = false,
   });
 
   final String id;
@@ -84,6 +87,12 @@ class StoredCard {
   final int createdAtMillis;
   final bool sentOff;
   final int? slotBefore;
+
+  /// Futsal only: the first yellow of the match. The player leaves for two
+  /// match minutes, then comes back if the slot is free.
+  final bool sinBin;
+  final int? sinBinStartedAtSeconds;
+  final bool sinBinServed;
 }
 
 class StoredFoul {
@@ -103,21 +112,32 @@ class StoredFoul {
 class CardDecision {
   const CardDecision({
     required this.sentOff,
+    required this.sinBin,
     required this.slotBefore,
     required this.slots,
   });
 
   /// The player leaves the pitch and stays locked until this card is undone.
   final bool sentOff;
+
+  /// Futsal first yellow: two match minutes on the bench, then a return.
+  final bool sinBin;
   final int? slotBefore;
   final Map<String, int> slots;
+
+  bool get leavesPitch => sentOff || sinBin;
 }
 
-/// A straight red, or the second yellow of the match, sends the player off.
+/// Match time a futsal yellow exclusion lasts.
+const int sinBinLengthSeconds = 120;
+
+/// A straight red sends the player off on every format.
 ///
-/// The blue card is only a record: the player stays on the pitch. There is no
-/// sin-bin timer. [existingColors] are the cards this player already has.
+/// The second yellow does too. On futsal the first yellow is a two-minute
+/// exclusion, and the second blue counts as a red. On grass a blue card is
+/// only a record, and the first yellow leaves the player on the pitch.
 CardDecision planCard({
+  required PitchFormat format,
   required Map<String, int> slots,
   required String playerId,
   required CardColor color,
@@ -125,31 +145,87 @@ CardDecision planCard({
 }) {
   final yellows =
       existingColors.where((item) => item == CardColor.yellow).length;
-  final sentOff =
-      color == CardColor.red || (color == CardColor.yellow && yellows >= 1);
-  if (!sentOff) {
+  final blues = existingColors.where((item) => item == CardColor.blue).length;
+  final secondYellow = color == CardColor.yellow && yellows >= 1;
+  final secondBlue =
+      format == PitchFormat.futsal && color == CardColor.blue && blues >= 1;
+  final sentOff = color == CardColor.red || secondYellow || secondBlue;
+  if (sentOff) {
+    return CardDecision(
+      sentOff: true,
+      sinBin: false,
+      slotBefore: slots[playerId],
+      slots: Map<String, int>.of(slots)..remove(playerId),
+    );
+  }
+  final sinBin = format == PitchFormat.futsal && color == CardColor.yellow;
+  if (sinBin) {
     return CardDecision(
       sentOff: false,
-      slotBefore: null,
-      slots: Map<String, int>.of(slots),
+      sinBin: true,
+      slotBefore: slots[playerId],
+      slots: Map<String, int>.of(slots)..remove(playerId),
     );
   }
   return CardDecision(
-    sentOff: true,
-    slotBefore: slots[playerId],
-    slots: Map<String, int>.of(slots)..remove(playerId),
+    sentOff: false,
+    sinBin: false,
+    slotBefore: null,
+    slots: Map<String, int>.of(slots),
   );
 }
 
-/// Puts a sent-off player back on [slotBefore] when that mark is free.
+/// Seconds left on a two-minute exclusion. The clock is match time: a pause
+/// freezes [elapsedSeconds], so the countdown freezes with it.
+int sinBinRemainingSeconds({
+  required int startedAtSeconds,
+  required int elapsedSeconds,
+}) {
+  final spent = elapsedSeconds - startedAtSeconds;
+  final safeSpent = spent < 0 ? 0 : spent;
+  final left = sinBinLengthSeconds - safeSpent;
+  if (left < 0) return 0;
+  return left;
+}
+
+/// `m:ss` for the exclusion countdown.
+String formatSinBinCountdown(int remainingSeconds) {
+  final safe = remainingSeconds < 0 ? 0 : remainingSeconds;
+  final minutes = safe ~/ 60;
+  final seconds = (safe % 60).toString().padLeft(2, "0");
+  return "$minutes:$seconds";
+}
+
+/// Whole match minutes of the current bench stint.
+///
+/// Null when the player is on the pitch, sent off, serving a two-minute
+/// exclusion, or the match has not started. [benchSinceSeconds] null means
+/// they have been on the bench since kickoff.
+int? benchStintMinutes({
+  required bool onBench,
+  required bool sentOff,
+  required bool sinBinActive,
+  required bool matchStarted,
+  required int elapsedSeconds,
+  required int? benchSinceSeconds,
+}) {
+  if (!onBench || sentOff || sinBinActive || !matchStarted) return null;
+  final since = benchSinceSeconds ?? 0;
+  final delta = elapsedSeconds - since;
+  if (delta <= 0) return 0;
+  return delta ~/ 60;
+}
+
+/// Puts a sent-off or excluded player back on [slotBefore] when that mark is free.
 /// A later occupant is left where they are, and the returning player stays off.
 Map<String, int> lineupAfterCardUndo({
   required Map<String, int> slots,
   required String playerId,
   required bool sentOff,
   required int? slotBefore,
+  bool sinBin = false,
 }) {
-  if (!sentOff) return Map<String, int>.of(slots);
+  if (!sentOff && !sinBin) return Map<String, int>.of(slots);
   final slot = slotBefore;
   if (slot == null) return Map<String, int>.of(slots);
   if (occupantOf(slots, slot) != null) return Map<String, int>.of(slots);

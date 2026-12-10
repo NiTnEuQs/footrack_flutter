@@ -7,6 +7,7 @@ import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match_card.dart";
 import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent.dart";
+import "package:footrack_front/models/opponent_goal.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
 
@@ -91,6 +92,14 @@ class Match extends Document<Match> {
           snap.map((e) => MatchFoul(snapshot: e, ref: ref));
     });
 
+    firestoreInstance
+        .collection("$documentPath/opponentGoals")
+        .snapshots()
+        .listen((snap) {
+      ref?.read(opponentGoalsProvider.notifier).state =
+          snap.docs.map((e) => OpponentGoal(snapshot: e, ref: ref)).toList();
+    });
+
     opponent?.path.let((path) {
       firestoreInstance.doc(path).snapshots().listen((snap) {
         ref?.read(opponentProvider.notifier).state = Opponent(snapshot: snap);
@@ -144,6 +153,8 @@ class Match extends Document<Match> {
   @SubCollection()
   late Collection<MatchFoul> fouls;
   final foulsProvider = StateProvider<List<MatchFoul>>((_) => []);
+
+  final opponentGoalsProvider = StateProvider<List<OpponentGoal>>((_) => []);
 
   // Json
 

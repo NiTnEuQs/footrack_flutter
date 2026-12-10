@@ -3,6 +3,7 @@ import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/domain/live_lineup.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
+import "package:footrack_front/pages/match/domain/pitch_orientation.dart";
 
 void main() {
   test("default formations field the right number of players", () {
@@ -404,23 +405,28 @@ void main() {
     const onPitch = {"gk": 0, "ali": 3};
 
     final yellow = planCard(
+      format: PitchFormat.grass,
       slots: onPitch,
       playerId: "ali",
       color: CardColor.yellow,
       existingColors: const [],
     );
     expect(yellow.sentOff, isFalse);
+    expect(yellow.sinBin, isFalse);
     expect(yellow.slots, onPitch);
 
     final blue = planCard(
+      format: PitchFormat.grass,
       slots: onPitch,
       playerId: "ali",
       color: CardColor.blue,
       existingColors: const [CardColor.yellow],
     );
     expect(blue.sentOff, isFalse);
+    expect(blue.sinBin, isFalse);
 
     final secondYellow = planCard(
+      format: PitchFormat.grass,
       slots: onPitch,
       playerId: "ali",
       color: CardColor.yellow,
@@ -440,6 +446,7 @@ void main() {
     );
 
     final red = planCard(
+      format: PitchFormat.grass,
       slots: onPitch,
       playerId: "ali",
       color: CardColor.red,
@@ -534,5 +541,206 @@ void main() {
     expect(rows[1].foulId, "f1");
     expect(rows[2].title, "Carton jaune");
     expect(rows[2].subtitle, "ali");
+  });
+
+  test("futsal: first yellow excludes for two minutes, second yellow sends off",
+      () {
+    const onPitch = {"gk": 0, "ali": 2};
+
+    final first = planCard(
+      format: PitchFormat.futsal,
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.yellow,
+      existingColors: const [],
+    );
+    expect(first.sinBin, isTrue);
+    expect(first.sentOff, isFalse);
+    expect(first.slotBefore, 2);
+    expect(first.slots.containsKey("ali"), isFalse);
+    expect(
+      lineupAfterCardUndo(
+        slots: first.slots,
+        playerId: "ali",
+        sentOff: false,
+        sinBin: true,
+        slotBefore: first.slotBefore,
+      ),
+      onPitch,
+    );
+
+    final second = planCard(
+      format: PitchFormat.futsal,
+      slots: first.slots,
+      playerId: "ali",
+      color: CardColor.yellow,
+      existingColors: const [CardColor.yellow],
+    );
+    expect(second.sentOff, isTrue);
+    expect(second.sinBin, isFalse);
+  });
+
+  test("futsal: the second blue card sends the player off", () {
+    const onPitch = {"gk": 0, "ali": 2};
+
+    final first = planCard(
+      format: PitchFormat.futsal,
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.blue,
+      existingColors: const [],
+    );
+    expect(first.sentOff, isFalse);
+    expect(first.sinBin, isFalse);
+    expect(first.slots, onPitch);
+
+    final second = planCard(
+      format: PitchFormat.futsal,
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.blue,
+      existingColors: const [CardColor.blue],
+    );
+    expect(second.sentOff, isTrue);
+    expect(second.sinBin, isFalse);
+    expect(second.slotBefore, 2);
+    expect(second.slots.containsKey("ali"), isFalse);
+  });
+
+  test("a two-minute exclusion follows match time and pauses with it", () {
+    expect(
+      sinBinRemainingSeconds(startedAtSeconds: 60, elapsedSeconds: 60),
+      120,
+    );
+    expect(
+      sinBinRemainingSeconds(startedAtSeconds: 60, elapsedSeconds: 90),
+      90,
+    );
+    expect(
+      sinBinRemainingSeconds(startedAtSeconds: 60, elapsedSeconds: 180),
+      0,
+    );
+    expect(
+      sinBinRemainingSeconds(startedAtSeconds: 60, elapsedSeconds: 50),
+      120,
+    );
+    expect(formatSinBinCountdown(125), "2:05");
+    expect(formatSinBinCountdown(0), "0:00");
+  });
+
+  test("bench minutes ignore sent-off players and an active exclusion", () {
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: false,
+        sinBinActive: false,
+        matchStarted: true,
+        elapsedSeconds: 10 * 60,
+        benchSinceSeconds: 3 * 60,
+      ),
+      7,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: false,
+        sinBinActive: false,
+        matchStarted: true,
+        elapsedSeconds: 10 * 60,
+        benchSinceSeconds: null,
+      ),
+      10,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: true,
+        sinBinActive: false,
+        matchStarted: true,
+        elapsedSeconds: 600,
+        benchSinceSeconds: 0,
+      ),
+      isNull,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: false,
+        sinBinActive: true,
+        matchStarted: true,
+        elapsedSeconds: 600,
+        benchSinceSeconds: 0,
+      ),
+      isNull,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: false,
+        sinBinActive: false,
+        matchStarted: false,
+        elapsedSeconds: 0,
+        benchSinceSeconds: null,
+      ),
+      isNull,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: false,
+        sentOff: false,
+        sinBinActive: false,
+        matchStarted: true,
+        elapsedSeconds: 600,
+        benchSinceSeconds: 0,
+      ),
+      isNull,
+    );
+  });
+
+  test("the pitch view cycles and keeps our goal on the expected side", () {
+    expect(nextPitchOrientation(PitchOrientation.vertical),
+        PitchOrientation.horizontal);
+    expect(nextPitchOrientation(PitchOrientation.horizontal),
+        PitchOrientation.verticalInverted);
+    expect(nextPitchOrientation(PitchOrientation.verticalInverted),
+        PitchOrientation.horizontalInverted);
+    expect(nextPitchOrientation(PitchOrientation.horizontalInverted),
+        PitchOrientation.vertical);
+
+    const gkX = 0.5;
+    const gkY = 0.88;
+    final horizontal = orientPitchPoint(gkX, gkY, PitchOrientation.horizontal);
+    expect(horizontal.x, closeTo(0.12, 0.001));
+    expect(horizontal.y, closeTo(0.5, 0.001));
+
+    final inverted =
+        orientPitchPoint(gkX, gkY, PitchOrientation.verticalInverted);
+    expect(inverted.x, closeTo(0.5, 0.001));
+    expect(inverted.y, closeTo(0.12, 0.001));
+
+    final horizontalInverted =
+        orientPitchPoint(gkX, gkY, PitchOrientation.horizontalInverted);
+    expect(horizontalInverted.x, closeTo(0.88, 0.001));
+    expect(horizontalInverted.y, closeTo(0.5, 0.001));
+  });
+
+  test("an opponent goal is an undoable history row", () {
+    final rows = buildLiveHistory(
+      goals: const [],
+      subs: const [],
+      placements: const [],
+      opponentGoals: const [
+        StoredOpponentGoal(id: "o1", minute: 18, createdAtMillis: 500),
+      ],
+      fouls: const [
+        StoredFoul(id: "f1", playerId: "ali", minute: 10, createdAtMillis: 100),
+      ],
+      name: (id) => id,
+    );
+
+    expect(rows.first.kind, HistoryKind.opponentGoal);
+    expect(rows.first.title, "But adverse");
+    expect(rows.first.minute, 18);
+    expect(rows.first.opponentGoalId, "o1");
   });
 }

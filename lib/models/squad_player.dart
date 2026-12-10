@@ -21,6 +21,10 @@ class SquadPlayer extends Document<SquadPlayer> {
   /// Pitch slot index while the player is on the field. Null means the bench.
   int? slot;
 
+  /// Match elapsed seconds when the player last sat down. Null means the
+  /// bench stint started at kickoff, or they are on the pitch.
+  int? benchSince;
+
   void _loadSlot() {
     final documentSnapshot = snapshot;
     final Map<String, dynamic>? data =
@@ -32,6 +36,12 @@ class SquadPlayer extends Document<SquadPlayer> {
       slot = raw;
     } else if (raw is num) {
       slot = raw.toInt();
+    }
+    final rawSince = data?["benchSince"];
+    if (rawSince is int) {
+      benchSince = rawSince;
+    } else if (rawSince is num) {
+      benchSince = rawSince.toInt();
     }
   }
 

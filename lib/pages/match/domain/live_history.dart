@@ -83,7 +83,15 @@ class StoredPlacement {
   final int? minute;
 }
 
-enum HistoryKind { goal, passer, substitution, placement, card, foul }
+enum HistoryKind {
+  goal,
+  passer,
+  substitution,
+  placement,
+  card,
+  foul,
+  opponentGoal,
+}
 
 class HistoryRow {
   const HistoryRow({
@@ -100,6 +108,7 @@ class HistoryRow {
     this.playerOutId,
     this.cardId,
     this.foulId,
+    this.opponentGoalId,
     this.playerId,
   });
 
@@ -116,7 +125,20 @@ class HistoryRow {
   final String? playerOutId;
   final String? cardId;
   final String? foulId;
+  final String? opponentGoalId;
   final String? playerId;
+}
+
+class StoredOpponentGoal {
+  const StoredOpponentGoal({
+    required this.id,
+    required this.minute,
+    required this.createdAtMillis,
+  });
+
+  final String id;
+  final int? minute;
+  final int createdAtMillis;
 }
 
 /// Newest action first. Passes are their own rows so each one can be undone
@@ -128,6 +150,7 @@ List<HistoryRow> buildLiveHistory({
   required List<StoredPlacement> placements,
   List<StoredCard> cards = const [],
   List<StoredFoul> fouls = const [],
+  List<StoredOpponentGoal> opponentGoals = const [],
   required String Function(String playerId) name,
 }) {
   final rows = <HistoryRow>[];
@@ -199,11 +222,27 @@ List<HistoryRow> buildLiveHistory({
         title: card.color.historyTitle,
         subtitle: card.sentOff
             ? "Expulsion de ${livePlayerName(card.playerId, name)}"
-            : livePlayerName(card.playerId, name),
+            : card.sinBin
+                ? "Exclusion 2 min · ${livePlayerName(card.playerId, name)}"
+                : livePlayerName(card.playerId, name),
         minute: card.minute,
         sortMillis: card.createdAtMillis,
         cardId: card.id,
         playerId: card.playerId,
+      ),
+    );
+  }
+
+  for (final goal in opponentGoals) {
+    rows.add(
+      HistoryRow(
+        id: "opponent:${goal.id}",
+        kind: HistoryKind.opponentGoal,
+        title: "But adverse",
+        subtitle: "",
+        minute: goal.minute,
+        sortMillis: goal.createdAtMillis,
+        opponentGoalId: goal.id,
       ),
     );
   }

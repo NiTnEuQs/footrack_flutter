@@ -10,6 +10,7 @@ import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/match_card.dart";
 import "package:footrack_front/models/match_foul.dart";
+import "package:footrack_front/models/opponent_goal.dart";
 import "package:footrack_front/models/opponent.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
@@ -59,6 +60,9 @@ extension MatchExtension on Match? {
 
   List<MatchFoul> getFouls(WidgetRef ref) =>
       this?.foulsProvider.let((it) => ref.watch(it)) ?? [];
+
+  List<OpponentGoal> getOpponentGoals(WidgetRef ref) =>
+      this?.opponentGoalsProvider.let((it) => ref.watch(it)) ?? [];
 
   // Others
 

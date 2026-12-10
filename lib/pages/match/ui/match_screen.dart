@@ -5,19 +5,29 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_goal.dart";
 import "package:footrack_front/components/alert_substitute.dart";
 import "package:footrack_front/components/match_elapsed_clock.dart";
+import "package:footrack_front/components/player_photo.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
+import "package:footrack_front/database/live_change.dart";
 import "package:footrack_front/enums/match_status_enum.dart";
+import "package:footrack_front/enums/player_roles_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/extensions/club_extension.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
 import "package:footrack_front/models/extensions/opponent_extension.dart";
+import "package:footrack_front/models/extensions/player_extension.dart";
+import "package:footrack_front/models/extensions/squad_player_extension.dart";
 import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
+import "package:footrack_front/models/match_card.dart";
+import "package:footrack_front/models/match_foul.dart";
+import "package:footrack_front/models/opponent_goal.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
+import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/ui/live_lineup_tab.dart";
+import "package:footrack_front/pages/match/ui/minute_editor_dialog.dart";
 import "package:footrack_front/pages/squad/ui/squad_screen.dart";
 import "package:footrack_front/utils/match_clock.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
@@ -35,11 +45,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
   final LiveUndoHandle _undo = LiveUndoHandle();
   late final TabController _tabs;
   int _playerDrags = 0;
+  bool _compactHeader = false;
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 3, vsync: this);
     WakelockPlus.enable();
   }
 
@@ -135,12 +146,42 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       case _MatchEventChoice.substitution:
         _addSubstitute();
       case _MatchEventChoice.opponentGoal:
-        _updateOpponentGoal(match.getScoreOpponent() + 1);
+        await _addOpponentGoal(match);
       case _MatchEventChoice.removeOpponentGoal:
-        _updateOpponentGoal(max(0, match.getScoreOpponent() - 1));
+        await _removeOpponentGoal(match);
       case _MatchEventChoice.sheet:
         _openSquad();
     }
+  }
+
+  Future<void> _addOpponentGoal(Match match) {
+    final next = match.getScoreOpponent() + 1;
+    return _commit(
+      LiveChange(
+        createOpponentGoal: true,
+        opponentGoalMinute: _eventMinute(match),
+        opponentScore: next,
+      ),
+    );
+  }
+
+  Future<void> _removeOpponentGoal(Match match) {
+    final next = max(0, match.getScoreOpponent() - 1);
+    final goals = [...match.getOpponentGoals(ref)]..sort(
+        (a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
+            .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0),
+      );
+    final latest = goals.firstOrNull;
+    if (latest == null) {
+      _updateOpponentGoal(next);
+      return Future.value();
+    }
+    return _commit(
+      LiveChange(
+        deleteOpponentGoalId: latest.id,
+        opponentScore: next,
+      ),
+    );
   }
 
   void _updateOpponentGoal(int? opponentGoal) {
@@ -192,7 +233,87 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       _editGoal(event);
     } else if (event is Substitute) {
       _editSubstitute(event);
+    } else if (event is MatchCard) {
+      _editMinute(
+        title: "Modifier le carton",
+        minute: event.getTime(),
+        save: (minute) => _patchCardMinute(event.id, minute),
+      );
+    } else if (event is MatchFoul) {
+      _editMinute(
+        title: "Modifier la faute",
+        minute: event.getTime(),
+        save: (minute) => _patchFoulMinute(event.id, minute),
+      );
+    } else if (event is OpponentGoal) {
+      _editMinute(
+        title: "Modifier le but adverse",
+        minute: event.getTime(),
+        save: (minute) => _patchOpponentMinute(event.id, minute),
+      );
     }
+  }
+
+  Future<void> _editMinute({
+    required String title,
+    required int? minute,
+    required Future<void> Function(int minute) save,
+  }) async {
+    final next = await showMinuteEditor(
+      context,
+      title: title,
+      minute: minute,
+    );
+    if (next == null) return;
+    await save(next);
+  }
+
+  Future<void> _patchCardMinute(String id, int minute) {
+    return _commit(
+      LiveChange(
+        patchCardId: id,
+        patchCardMinute: minute,
+        patchCardMinuteSet: true,
+      ),
+    );
+  }
+
+  Future<void> _patchFoulMinute(String id, int minute) {
+    return _commit(
+      LiveChange(
+        patchFoulId: id,
+        patchFoulMinute: minute,
+      ),
+    );
+  }
+
+  Future<void> _patchOpponentMinute(String id, int minute) {
+    return _commit(
+      LiveChange(
+        patchOpponentGoalId: id,
+        patchOpponentGoalMinute: minute,
+      ),
+    );
+  }
+
+  Future<void> _commit(LiveChange change) {
+    return ref.read(dbProvider).commitLiveChange(
+          ref.read(clubChoseProvider)?.id,
+          ref.read(seasonChoseProvider)?.id,
+          ref.read(matchChoseProvider)?.id,
+          change,
+        );
+  }
+
+  int? _eventMinute(Match match) {
+    final status = match.getStatus();
+    return liveEventMinute(
+      matchStarted: status != MatchStatusEnum.none,
+      storedSeconds: match.getTime() ?? 0,
+      segmentStartedAt: status.runsClock ? match.clockAnchor : null,
+      clockRunning: status.runsClock,
+      now: DateTime.now(),
+    );
   }
 
   void _editGoal(Goal? goal) {
@@ -241,10 +362,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       onPopInvokedWithResult: _onWillPop,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            opponent.getName(),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          title: _compactHeader && match != null
+              ? _compactTitle(match)
+              : Text(
+                  opponent.getName(),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
         ),
         body: match == null
             ? Center(
@@ -255,93 +378,98 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
               )
             : Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Spacing.xs2),
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: Spacing.xs2,
-                            horizontal: Spacing.xs,
-                          ),
-                          child: Center(
-                            child: Text(
-                              match.getDate().formatWithTimeAndDay(),
-                              style: Theme.of(context).textTheme.labelLarge,
+                  if (!_compactHeader)
+                    Padding(
+                      padding:
+                          const EdgeInsets.symmetric(vertical: Spacing.xs2),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: Spacing.xs2,
+                              horizontal: Spacing.xs,
+                            ),
+                            child: Center(
+                              child: Text(
+                                match.getDate().formatWithTimeAndDay(),
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: Spacing.xs2,
-                            horizontal: Spacing.xs,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: Spacing.xs2,
+                              horizontal: Spacing.xs,
+                            ),
+                            child: Center(
+                              child: _matchTimeLabel(match),
+                            ),
                           ),
-                          child: Center(
-                            child: _matchTimeLabel(match),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: Spacing.xs2,
-                            horizontal: Spacing.xs,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.max,
-                            children: [
-                              Flexible(
-                                flex: 3,
-                                fit: FlexFit.tight,
-                                child: Center(
-                                  child: Text(
-                                    club.getTeamName(
-                                      defaultValue: "Votre équipe",
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: Spacing.xs2,
+                              horizontal: Spacing.xs,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.max,
+                              children: [
+                                Flexible(
+                                  flex: 3,
+                                  fit: FlexFit.tight,
+                                  child: Center(
+                                    child: Text(
+                                      club.getTeamName(
+                                        defaultValue: "Votre équipe",
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium,
+                                      textAlign: TextAlign.center,
                                     ),
-                                    style:
-                                        Theme.of(context).textTheme.bodyMedium,
-                                    textAlign: TextAlign.center,
                                   ),
                                 ),
-                              ),
-                              Flexible(
-                                flex: 2,
-                                child: Center(
-                                  child: Text(
-                                    "${match.getTotalScoreTeam(ref)} - ${match.getScoreOpponent()}",
-                                    maxLines: 2,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                  ),
-                                ),
-                              ),
-                              Flexible(
-                                flex: 3,
-                                fit: FlexFit.tight,
-                                child: Center(
-                                  child: Text(
-                                    opponent.getName(
-                                      defaultValue: "Adversaire",
+                                Flexible(
+                                  flex: 2,
+                                  child: Center(
+                                    child: Text(
+                                      "${match.getTotalScoreTeam(ref)} - ${match.getScoreOpponent()}",
+                                      maxLines: 2,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                     ),
-                                    style:
-                                        Theme.of(context).textTheme.bodyMedium,
-                                    textAlign: TextAlign.center,
                                   ),
                                 ),
-                              ),
-                            ],
+                                Flexible(
+                                  flex: 3,
+                                  fit: FlexFit.tight,
+                                  child: Center(
+                                    child: Text(
+                                      opponent.getName(
+                                        defaultValue: "Adversaire",
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   TabBar(
                     controller: _tabs,
                     tabs: const [
                       Tab(text: "Match"),
                       Tab(text: "Historique"),
+                      Tab(text: "Résumé"),
                     ],
                   ),
                   Expanded(
@@ -354,7 +482,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                         LiveLineupTab(
                           match: match,
                           undoHandle: _undo,
+                          clock: _clock,
+                          compact: _compactHeader,
                           onPlayerDragChanged: _onPlayerDragChanged,
+                          onToggleCompact: () => setState(
+                            () => _compactHeader = !_compactHeader,
+                          ),
                         ),
                         EventsListPage(
                           events: <PlayerEvent>[
@@ -362,6 +495,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                             ...substitutes,
                             ...match.getCards(ref),
                             ...match.getFouls(ref),
+                            ...match.getOpponentGoals(ref),
                           ]
                             ..sort(
                               (a, b) => b.createdAt.compare(
@@ -377,6 +511,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                             ),
                           onEventLongPress: _editEvent,
                         ),
+                        _MatchSummary(match: match),
                       ],
                     ),
                   ),
@@ -390,6 +525,21 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                 ],
               ),
       ),
+    );
+  }
+
+  Widget _compactTitle(Match match) {
+    return Row(
+      children: [
+        _matchTimeLabel(match),
+        const SizedBox(width: Spacing.s),
+        Text(
+          "${match.getTotalScoreTeam(ref)} - ${match.getScoreOpponent()}",
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+      ],
     );
   }
 
@@ -666,6 +816,62 @@ class _BarButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MatchSummary extends ConsumerWidget {
+  const _MatchSummary({required this.match});
+
+  final Match match;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final goals = match.getGoals(ref);
+    final squad = match
+        .getSquad(ref)
+        .where(
+          (player) => player.getPlayer(ref).getRole() == PlayerRoleEnum.player,
+        )
+        .toList();
+    squad.sort((a, b) {
+      final aCreated = a.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
+      final bCreated = b.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
+      final byDate = (aCreated ?? 1 << 62).compareTo(bCreated ?? 1 << 62);
+      if (byDate != 0) return byDate;
+      return a.getPlayer(ref).getName().compareTo(b.getPlayer(ref).getName());
+    });
+    if (squad.isEmpty) {
+      return Center(
+        child: Text(
+          "Aucun joueur",
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: squad.length,
+      separatorBuilder: (_, __) => Container(
+        height: 1,
+        color: Colors.black.withAlpha(10),
+      ),
+      itemBuilder: (context, index) {
+        final squadPlayer = squad[index];
+        final player = squadPlayer.getPlayer(ref);
+        final path = squadPlayer.player?.path;
+        final goalCount =
+            goals.where((goal) => goal.scorer?.path == path).length;
+        final assists = goals
+            .where((goal) => !goal.passerPending && goal.passer?.path == path)
+            .length;
+        final goalLabel = goalCount > 1 ? "buts" : "but";
+        final assistLabel = assists > 1 ? "passes" : "passe";
+        return ListTile(
+          leading: PlayerPhoto(photoUrl: player.getPhotoUrl(), size: 40),
+          title: Text(player.getName(defaultValue: "Joueur")),
+          subtitle: Text("$goalCount $goalLabel · $assists $assistLabel"),
+        );
+      },
     );
   }
 }

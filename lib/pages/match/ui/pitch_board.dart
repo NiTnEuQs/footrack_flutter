@@ -2,6 +2,21 @@ import "package:flutter/material.dart";
 import "package:footrack_front/components/player_photo.dart";
 import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
+import "package:footrack_front/pages/match/domain/pitch_orientation.dart";
+
+/// Puts the dragged card above the finger. The anchor sits under the card.
+Offset feedbackAboveFinger(
+  Draggable<Object> draggable,
+  BuildContext context,
+  Offset position,
+) {
+  final render = context.findRenderObject();
+  if (render is! RenderBox || !render.hasSize) {
+    return const Offset(24, 36);
+  }
+  final size = render.size;
+  return Offset(size.width / 2, size.height + 20);
+}
 
 class PitchPlayer {
   const PitchPlayer({
@@ -13,6 +28,8 @@ class PitchPlayer {
     this.goals = 0,
     this.assists = 0,
     this.sentOff = false,
+    this.sinBinLabel,
+    this.benchMinutes,
   });
 
   final String id;
@@ -23,6 +40,12 @@ class PitchPlayer {
   final int goals;
   final int assists;
   final bool sentOff;
+
+  /// Countdown such as `1:20` while a two-minute exclusion is running.
+  final String? sinBinLabel;
+
+  /// Whole minutes of the current bench stint. Hidden for 0 is not applied here.
+  final int? benchMinutes;
 }
 
 String shortPitchName(String name) {
@@ -42,6 +65,7 @@ class PitchBoard extends StatelessWidget {
     required this.onDropOnSlot,
     this.highlightedPlayerId,
     this.onDragChanged,
+    this.orientation = PitchOrientation.vertical,
   });
 
   final List<PitchSlot> slots;
@@ -51,6 +75,7 @@ class PitchBoard extends StatelessWidget {
   final void Function(String draggedId, int slotIndex) onDropOnSlot;
   final String? highlightedPlayerId;
   final ValueChanged<bool>? onDragChanged;
+  final PitchOrientation orientation;
 
   static const double chipWidth = 72;
   static const double chipHeight = 84;
@@ -63,9 +88,11 @@ class PitchBoard extends StatelessWidget {
         final height = constraints.maxHeight;
         return Stack(
           children: [
-            const CustomPaint(
-              painter: _PitchPainter(),
-              child: SizedBox.expand(),
+            CustomPaint(
+              painter: _PitchPainter(
+                sideways: pitchOrientationIsSideways(orientation),
+              ),
+              child: const SizedBox.expand(),
             ),
             for (final slot in slots)
               _positionedSlot(
@@ -84,9 +111,11 @@ class PitchBoard extends StatelessWidget {
     required double width,
     required double height,
   }) {
-    final left = (slot.x * width - chipWidth / 2).clamp(0.0, width - chipWidth);
+    final point = orientPitchPoint(slot.x, slot.y, orientation);
+    final left =
+        (point.x * width - chipWidth / 2).clamp(0.0, width - chipWidth);
     final top =
-        (slot.y * height - chipHeight / 2).clamp(0.0, height - chipHeight);
+        (point.y * height - chipHeight / 2).clamp(0.0, height - chipHeight);
     final player = playersBySlot[slot.index];
     return Positioned(
       left: left,
@@ -132,7 +161,7 @@ class _FieldPlayer extends StatelessWidget {
       builder: (context, candidate, rejected) {
         return Draggable<String>(
           data: player.id,
-          dragAnchorStrategy: pointerDragAnchorStrategy,
+          dragAnchorStrategy: feedbackAboveFinger,
           maxSimultaneousDrags: player.sentOff ? 0 : 1,
           onDragStarted: () => onDragChanged?.call(true),
           onDragEnd: (_) => onDragChanged?.call(false),
@@ -401,7 +430,9 @@ class _GhostDisc extends StatelessWidget {
 }
 
 class _PitchPainter extends CustomPainter {
-  const _PitchPainter();
+  const _PitchPainter({required this.sideways});
+
+  final bool sideways;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -417,11 +448,35 @@ class _PitchPainter extends CustomPainter {
     );
     final inset = Rect.fromLTWH(8, 8, size.width - 16, size.height - 16);
     canvas.drawRect(inset, line);
+    canvas.drawCircle(inset.center, inset.shortestSide * 0.12, line);
+    if (sideways) {
+      final midX = inset.center.dx;
+      canvas.drawLine(
+        Offset(midX, inset.top),
+        Offset(midX, inset.bottom),
+        line,
+      );
+      _penaltyBoxSide(canvas, inset, line, atStart: true);
+      _penaltyBoxSide(canvas, inset, line, atStart: false);
+      return;
+    }
     final midY = inset.center.dy;
     canvas.drawLine(Offset(inset.left, midY), Offset(inset.right, midY), line);
-    canvas.drawCircle(inset.center, inset.shortestSide * 0.12, line);
     _penaltyBox(canvas, inset, line, top: true);
     _penaltyBox(canvas, inset, line, top: false);
+  }
+
+  void _penaltyBoxSide(
+    Canvas canvas,
+    Rect inset,
+    Paint line, {
+    required bool atStart,
+  }) {
+    final boxWidth = inset.width * 0.16;
+    final boxHeight = inset.height * 0.52;
+    final top = inset.center.dy - boxHeight / 2;
+    final left = atStart ? inset.left : inset.right - boxWidth;
+    canvas.drawRect(Rect.fromLTWH(left, top, boxWidth, boxHeight), line);
   }
 
   void _penaltyBox(Canvas canvas, Rect inset, Paint line, {required bool top}) {
@@ -433,5 +488,6 @@ class _PitchPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _PitchPainter oldDelegate) =>
+      oldDelegate.sideways != sideways;
 }

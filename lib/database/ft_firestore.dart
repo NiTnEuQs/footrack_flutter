@@ -611,16 +611,34 @@ class DatabaseFirestore {
       String? substituteId;
       String? cardId;
       String? foulId;
+      String? opponentGoalId;
 
       final tactics = <String, dynamic>{};
       if (change.formation != null) tactics["formation"] = change.formation;
       if (tactics.isNotEmpty) batch.update(matchRef, tactics);
 
       change.slots.forEach((squadId, slot) {
-        batch.update(matchRef.collection("squad").doc(squadId), {
+        final data = <String, dynamic>{
           "slot": slot ?? FieldValue.delete(),
+        };
+        if (slot == null) {
+          final since = change.benchSinceSeconds;
+          data["benchSince"] = since ?? FieldValue.delete();
+        } else {
+          data["benchSince"] = FieldValue.delete();
+        }
+        batch.update(matchRef.collection("squad").doc(squadId), data);
+      });
+
+      change.benchSinceOnly.forEach((squadId, since) {
+        batch.update(matchRef.collection("squad").doc(squadId), {
+          "benchSince": since ?? FieldValue.delete(),
         });
       });
+
+      if (change.opponentScore != null) {
+        batch.update(matchRef, {"scoreOpponent": change.opponentScore});
+      }
 
       if (change.createGoal) {
         final scorerPath = change.scorerPath;
@@ -692,6 +710,7 @@ class DatabaseFirestore {
           MatchCardKey.player.value: _firestore.doc(playerPath),
           "color": color,
           "sentOff": change.cardSentOff,
+          "sinBin": change.cardSinBin,
           "createdAt": now,
           "updatedAt": now,
         };
@@ -699,7 +718,20 @@ class DatabaseFirestore {
         if (minute != null) data[MatchCardKey.time.value] = minute;
         final slotBefore = change.cardSlotBefore;
         if (slotBefore != null) data["slotBefore"] = slotBefore;
+        final started = change.cardSinBinStartedAtSeconds;
+        if (started != null) data["sinBinStartedAt"] = started;
         batch.set(cardRef, data);
+      }
+
+      final patchCardId = change.patchCardId;
+      if (patchCardId != null) {
+        final data = <String, dynamic>{"updatedAt": now};
+        if (change.patchCardMinuteSet) {
+          final minute = change.patchCardMinute;
+          data[MatchCardKey.time.value] = minute ?? FieldValue.delete();
+        }
+        if (change.patchSinBinServed) data["sinBinServed"] = true;
+        batch.update(matchRef.collection("cards").doc(patchCardId), data);
       }
 
       final deleteCardId = change.deleteCardId;
@@ -727,6 +759,46 @@ class DatabaseFirestore {
         batch.delete(matchRef.collection("fouls").doc(deleteFoulId));
       }
 
+      final patchFoulId = change.patchFoulId;
+      if (patchFoulId != null) {
+        final minute = change.patchFoulMinute;
+        batch.update(matchRef.collection("fouls").doc(patchFoulId), {
+          "updatedAt": now,
+          MatchFoulKey.time.value: minute ?? FieldValue.delete(),
+        });
+      }
+
+      if (change.createOpponentGoal) {
+        final goalRef = matchRef.collection("opponentGoals").doc();
+        opponentGoalId = goalRef.id;
+        final data = <String, dynamic>{
+          "createdAt": now,
+          "updatedAt": now,
+        };
+        final minute = change.opponentGoalMinute;
+        if (minute != null) data["time"] = minute;
+        batch.set(goalRef, data);
+      }
+
+      final deleteOpponentGoalId = change.deleteOpponentGoalId;
+      if (deleteOpponentGoalId != null) {
+        batch.delete(
+          matchRef.collection("opponentGoals").doc(deleteOpponentGoalId),
+        );
+      }
+
+      final patchOpponentGoalId = change.patchOpponentGoalId;
+      if (patchOpponentGoalId != null) {
+        final minute = change.patchOpponentGoalMinute;
+        batch.update(
+          matchRef.collection("opponentGoals").doc(patchOpponentGoalId),
+          {
+            "updatedAt": now,
+            "time": minute ?? FieldValue.delete(),
+          },
+        );
+      }
+
       final hasWrite = tactics.isNotEmpty ||
           change.slots.isNotEmpty ||
           change.createGoal ||
@@ -737,7 +809,14 @@ class DatabaseFirestore {
           change.createCard ||
           deleteCardId != null ||
           change.createFoul ||
-          deleteFoulId != null;
+          deleteFoulId != null ||
+          patchCardId != null ||
+          patchFoulId != null ||
+          change.createOpponentGoal ||
+          deleteOpponentGoalId != null ||
+          patchOpponentGoalId != null ||
+          change.opponentScore != null ||
+          change.benchSinceOnly.isNotEmpty;
       if (!hasWrite) return const LiveChangeResult();
 
       await batch.commit();
@@ -746,6 +825,7 @@ class DatabaseFirestore {
         substituteId: substituteId,
         cardId: cardId,
         foulId: foulId,
+        opponentGoalId: opponentGoalId,
       );
     } catch (e) {
       return Future.error(e);
@@ -907,6 +987,14 @@ class DatabaseFirestore {
         final foulData = Map<String, dynamic>.from(foulDoc.data());
         _retargetReference(foulData, "player", copiedByPath);
         await batch.set(newMatchRef.collection("fouls").doc(), foulData);
+      }
+
+      final opponentGoals =
+          await matchDoc.reference.collection("opponentGoals").get();
+      for (final goalDoc in opponentGoals.docs) {
+        final goalData = Map<String, dynamic>.from(goalDoc.data());
+        await batch.set(
+            newMatchRef.collection("opponentGoals").doc(), goalData);
       }
     }
   }

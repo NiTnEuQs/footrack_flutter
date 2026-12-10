@@ -24,12 +24,28 @@ class LiveChange {
     this.cardColor,
     this.cardMinute,
     this.cardSentOff = false,
+    this.cardSinBin = false,
+    this.cardSinBinStartedAtSeconds,
     this.cardSlotBefore,
     this.deleteCardId,
+    this.patchCardId,
+    this.patchCardMinute,
+    this.patchCardMinuteSet = false,
+    this.patchSinBinServed = false,
     this.createFoul = false,
     this.foulPlayerPath,
     this.foulMinute,
     this.deleteFoulId,
+    this.patchFoulId,
+    this.patchFoulMinute,
+    this.createOpponentGoal = false,
+    this.opponentGoalMinute,
+    this.deleteOpponentGoalId,
+    this.patchOpponentGoalId,
+    this.patchOpponentGoalMinute,
+    this.opponentScore,
+    this.benchSinceSeconds,
+    this.benchSinceOnly = const {},
   });
 
   final String? formation;
@@ -57,13 +73,84 @@ class LiveChange {
   final String? cardColor;
   final int? cardMinute;
   final bool cardSentOff;
+  final bool cardSinBin;
+  final int? cardSinBinStartedAtSeconds;
   final int? cardSlotBefore;
   final String? deleteCardId;
+  final String? patchCardId;
+  final int? patchCardMinute;
+  final bool patchCardMinuteSet;
+  final bool patchSinBinServed;
 
   final bool createFoul;
   final String? foulPlayerPath;
   final int? foulMinute;
   final String? deleteFoulId;
+  final String? patchFoulId;
+  final int? patchFoulMinute;
+
+  final bool createOpponentGoal;
+  final int? opponentGoalMinute;
+  final String? deleteOpponentGoalId;
+  final String? patchOpponentGoalId;
+  final int? patchOpponentGoalMinute;
+
+  /// Absolute opponent score written with a create or a delete.
+  final int? opponentScore;
+
+  /// Elapsed match seconds stamped on every player this change sends to the bench.
+  final int? benchSinceSeconds;
+
+  /// Squad-document id to a new bench-stint start, without moving the slot.
+  final Map<String, int?> benchSinceOnly;
+
+  LiveChange withBenchSince(int seconds) {
+    if (slots.isEmpty || benchSinceSeconds != null) return this;
+    return LiveChange(
+      formation: formation,
+      slots: slots,
+      createGoal: createGoal,
+      scorerPath: scorerPath,
+      goalMinute: goalMinute,
+      patchGoalId: patchGoalId,
+      patchPasserPending: patchPasserPending,
+      patchPasserPath: patchPasserPath,
+      clearPasser: clearPasser,
+      deleteGoalId: deleteGoalId,
+      createSubstitute: createSubstitute,
+      playerInPath: playerInPath,
+      playerOutPath: playerOutPath,
+      substituteMinute: substituteMinute,
+      deleteSubstituteId: deleteSubstituteId,
+      createCard: createCard,
+      cardPlayerPath: cardPlayerPath,
+      cardColor: cardColor,
+      cardMinute: cardMinute,
+      cardSentOff: cardSentOff,
+      cardSinBin: cardSinBin,
+      cardSinBinStartedAtSeconds: cardSinBinStartedAtSeconds,
+      cardSlotBefore: cardSlotBefore,
+      deleteCardId: deleteCardId,
+      patchCardId: patchCardId,
+      patchCardMinute: patchCardMinute,
+      patchCardMinuteSet: patchCardMinuteSet,
+      patchSinBinServed: patchSinBinServed,
+      createFoul: createFoul,
+      foulPlayerPath: foulPlayerPath,
+      foulMinute: foulMinute,
+      deleteFoulId: deleteFoulId,
+      patchFoulId: patchFoulId,
+      patchFoulMinute: patchFoulMinute,
+      createOpponentGoal: createOpponentGoal,
+      opponentGoalMinute: opponentGoalMinute,
+      deleteOpponentGoalId: deleteOpponentGoalId,
+      patchOpponentGoalId: patchOpponentGoalId,
+      patchOpponentGoalMinute: patchOpponentGoalMinute,
+      opponentScore: opponentScore,
+      benchSinceSeconds: seconds,
+      benchSinceOnly: benchSinceOnly,
+    );
+  }
 }
 
 class LiveChangeResult {
@@ -72,10 +159,12 @@ class LiveChangeResult {
     this.substituteId,
     this.cardId,
     this.foulId,
+    this.opponentGoalId,
   });
 
   final String? goalId;
   final String? substituteId;
   final String? cardId;
   final String? foulId;
+  final String? opponentGoalId;
 }

@@ -76,15 +76,6 @@ class _PlayerActionDialog extends StatelessWidget {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: Spacing.s),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => Navigator.pop(context, const GoalAction()),
-              icon: const Icon(Icons.sports_soccer),
-              label: const Text("But"),
-            ),
-          ),
-          const SizedBox(height: Spacing.s),
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
@@ -145,6 +136,15 @@ class _PlayerActionDialog extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: Spacing.s),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => Navigator.pop(context, const GoalAction()),
+              icon: const Icon(Icons.sports_soccer),
+              label: const Text("But"),
+            ),
+          ),
         ],
       ),
     );
