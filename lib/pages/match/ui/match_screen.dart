@@ -26,7 +26,6 @@ import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/match_card.dart";
 import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent_goal.dart";
-import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
@@ -57,12 +56,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
     WakelockPlus.enable();
-    ref.read(matchScreenOpenProvider.notifier).state = true;
   }
 
   @override
   void dispose() {
-    ref.read(matchScreenOpenProvider.notifier).state = false;
     _tabs.dispose();
     _clock.dispose();
     super.dispose();
@@ -638,15 +635,16 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
   }
 
   Widget _compactTitle(Match match) {
+    final style = Theme.of(context).textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        );
     return Row(
       children: [
-        _matchTimeLabel(match),
+        _matchTimeLabel(match, textStyle: style),
         const SizedBox(width: Spacing.s),
         Text(
           "${match.getTotalScoreTeam(ref)} - ${match.getScoreOpponent()}",
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+          style: style,
         ),
         const SizedBox(width: Spacing.s),
         Flexible(
@@ -654,14 +652,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
             match.getOpponent(ref).getName(defaultValue: "Adversaire"),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium,
+            style: style,
           ),
         ),
       ],
     );
   }
 
-  Widget _matchTimeLabel(Match match) {
+  Widget _matchTimeLabel(Match match, {TextStyle? textStyle}) {
     final status = match.getStatus();
     if (status != MatchStatusEnum.none) {
       return MatchElapsedClock(
@@ -669,6 +667,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
         status: status,
         baseSeconds: match.getTime() ?? 0,
         segmentStartedAt: status.runsClock ? match.clockAnchor : null,
+        textStyle: textStyle,
       );
     }
 
@@ -925,7 +924,40 @@ class _BarButton extends StatelessWidget {
   }
 }
 
-enum _SummaryOrder { goals, assists }
+enum _SummaryColumn { player, goals, assists, fouls, cards }
+
+class _SummaryRow {
+  const _SummaryRow({
+    required this.name,
+    required this.photoUrl,
+    required this.goals,
+    required this.assists,
+    required this.fouls,
+    required this.cards,
+  });
+
+  final String name;
+  final String? photoUrl;
+  final int goals;
+  final int assists;
+  final int fouls;
+  final int cards;
+
+  int valueOf(_SummaryColumn column) {
+    switch (column) {
+      case _SummaryColumn.player:
+        return 0;
+      case _SummaryColumn.goals:
+        return goals;
+      case _SummaryColumn.assists:
+        return assists;
+      case _SummaryColumn.fouls:
+        return fouls;
+      case _SummaryColumn.cards:
+        return cards;
+    }
+  }
+}
 
 class _MatchSummary extends ConsumerStatefulWidget {
   const _MatchSummary({required this.match});
@@ -937,112 +969,117 @@ class _MatchSummary extends ConsumerStatefulWidget {
 }
 
 class _MatchSummaryState extends ConsumerState<_MatchSummary> {
-  _SummaryOrder _order = _SummaryOrder.goals;
+  _SummaryColumn _column = _SummaryColumn.goals;
+  bool _ascending = false;
 
   @override
   Widget build(BuildContext context) {
     final match = widget.match;
     final goals = match.getGoals(ref);
-    final squad = match
+    final fouls = match.getFouls(ref);
+    final cards = match.getCards(ref);
+    final rows = match
         .getSquad(ref)
         .where(
           (player) => player.getPlayer(ref).getRole() == PlayerRoleEnum.player,
         )
-        .toList();
-    int tally(String? path, _SummaryOrder order) {
-      switch (order) {
-        case _SummaryOrder.goals:
-          return goals.where((goal) => goal.scorer?.path == path).length;
-        case _SummaryOrder.assists:
-          return goals
-              .where(
-                (goal) => !goal.passerPending && goal.passer?.path == path,
-              )
-              .length;
-      }
-    }
-
-    squad.sort((a, b) {
-      final aPath = a.player?.path;
-      final bPath = b.player?.path;
-      final byPrimary = tally(bPath, _order).compareTo(tally(aPath, _order));
-      if (byPrimary != 0) return byPrimary;
-      final other = _order == _SummaryOrder.goals
-          ? _SummaryOrder.assists
-          : _SummaryOrder.goals;
-      final byOther = tally(bPath, other).compareTo(tally(aPath, other));
-      if (byOther != 0) return byOther;
-      final aCreated = a.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
-      final bCreated = b.getPlayer(ref)?.createdAt?.millisecondsSinceEpoch;
-      final byDate = (aCreated ?? 1 << 62).compareTo(bCreated ?? 1 << 62);
-      if (byDate != 0) return byDate;
-      return a.getPlayer(ref).getName().compareTo(b.getPlayer(ref).getName());
+        .map((squadPlayer) {
+      final player = squadPlayer.getPlayer(ref);
+      final path = squadPlayer.player?.path;
+      return _SummaryRow(
+        name: player.getName(defaultValue: "Joueur"),
+        photoUrl: player.getPhotoUrl(),
+        goals: goals.where((goal) => goal.scorer?.path == path).length,
+        assists: goals
+            .where((goal) => !goal.passerPending && goal.passer?.path == path)
+            .length,
+        fouls: fouls.where((foul) => foul.player?.path == path).length,
+        cards: cards.where((card) => card.player?.path == path).length,
+      );
+    }).toList();
+    rows.sort((a, b) {
+      final primary = _column == _SummaryColumn.player
+          ? a.name.compareTo(b.name)
+          : a.valueOf(_column).compareTo(b.valueOf(_column));
+      final directed = _ascending ? primary : -primary;
+      if (directed != 0) return directed;
+      return a.name.compareTo(b.name);
     });
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Spacing.s,
-            Spacing.xs,
-            Spacing.s,
-            0,
-          ),
-          child: SegmentedButton<_SummaryOrder>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(
-                value: _SummaryOrder.goals,
-                label: Text("Buts"),
-              ),
-              ButtonSegment(
-                value: _SummaryOrder.assists,
-                label: Text("Passes"),
-              ),
-            ],
-            selected: {_order},
-            onSelectionChanged: (selected) {
-              setState(() => _order = selected.first);
-            },
-          ),
+    if (rows.isEmpty) {
+      return Center(
+        child: Text(
+          "Aucun joueur",
+          style: Theme.of(context).textTheme.bodyMedium,
         ),
-        Expanded(
-          child: squad.isEmpty
-              ? Center(
-                  child: Text(
-                    "Aucun joueur",
-                    style: Theme.of(context).textTheme.bodyMedium,
+      );
+    }
+    return SingleChildScrollView(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          sortColumnIndex: _column.index,
+          sortAscending: _ascending,
+          headingRowHeight: 40,
+          dataRowMinHeight: 48,
+          dataRowMaxHeight: 56,
+          columns: [
+            for (final column in _SummaryColumn.values)
+              DataColumn(
+                label: Text(_columnLabel(column)),
+                numeric: column != _SummaryColumn.player,
+                onSort: (index, ascending) {
+                  setState(() {
+                    _column = _SummaryColumn.values[index];
+                    _ascending = ascending;
+                  });
+                },
+              ),
+          ],
+          rows: [
+            for (final row in rows)
+              DataRow(
+                cells: [
+                  DataCell(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PlayerPhoto(photoUrl: row.photoUrl, size: 32),
+                        const SizedBox(width: Spacing.xs),
+                        SizedBox(
+                          width: 120,
+                          child: Text(
+                            row.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                )
-              : _summaryList(squad, goals),
+                  DataCell(Text("${row.goals}")),
+                  DataCell(Text("${row.assists}")),
+                  DataCell(Text("${row.fouls}")),
+                  DataCell(Text("${row.cards}")),
+                ],
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _summaryList(List<SquadPlayer> squad, List<Goal> goals) {
-    return ListView.separated(
-      itemCount: squad.length,
-      separatorBuilder: (_, __) => Container(
-        height: 1,
-        color: Colors.black.withAlpha(10),
-      ),
-      itemBuilder: (context, index) {
-        final squadPlayer = squad[index];
-        final player = squadPlayer.getPlayer(ref);
-        final path = squadPlayer.player?.path;
-        final goalCount =
-            goals.where((goal) => goal.scorer?.path == path).length;
-        final assists = goals
-            .where((goal) => !goal.passerPending && goal.passer?.path == path)
-            .length;
-        final goalLabel = goalCount > 1 ? "buts" : "but";
-        final assistLabel = assists > 1 ? "passes" : "passe";
-        return ListTile(
-          leading: PlayerPhoto(photoUrl: player.getPhotoUrl(), size: 40),
-          title: Text(player.getName(defaultValue: "Joueur")),
-          subtitle: Text("$goalCount $goalLabel · $assists $assistLabel"),
-        );
-      },
-    );
+String _columnLabel(_SummaryColumn column) {
+  switch (column) {
+    case _SummaryColumn.player:
+      return "Joueur";
+    case _SummaryColumn.goals:
+      return "Buts";
+    case _SummaryColumn.assists:
+      return "Passes";
+    case _SummaryColumn.fouls:
+      return "Fautes";
+    case _SummaryColumn.cards:
+      return "Cartons";
   }
 }

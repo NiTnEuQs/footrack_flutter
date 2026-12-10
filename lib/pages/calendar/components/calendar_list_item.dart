@@ -55,13 +55,12 @@ class CalendarListItem extends StatelessWidget {
                 scoreTeamLeft: scoreTeamLeft,
                 scoreTeamRight: scoreTeamRight,
                 date: date,
-                aboveScore: matchIsUnderway(status)
-                    ? _ListMatchClock(
-                        status: status,
-                        baseSeconds: elapsedSeconds,
-                        segmentStartedAt: segmentStartedAt,
-                      )
-                    : null,
+                aboveScore: _listMark(
+                  context,
+                  status: status,
+                  elapsedSeconds: elapsedSeconds,
+                  segmentStartedAt: segmentStartedAt,
+                ),
               ),
             ),
             if (type != null)
@@ -77,6 +76,72 @@ class CalendarListItem extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+Widget? _listMark(
+  BuildContext context, {
+  required MatchStatusEnum status,
+  required int elapsedSeconds,
+  required DateTime? segmentStartedAt,
+}) {
+  switch (status) {
+    case MatchStatusEnum.none:
+      return null;
+    case MatchStatusEnum.finished:
+      return Text(
+        "Match terminé",
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Colors.black,
+              fontWeight: FontWeight.w700,
+            ),
+      );
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.playingSecond:
+      return _StatusRow(
+        icon: Icons.circle,
+        iconSize: 9,
+        clock: _ListMatchClock(
+          status: status,
+          baseSeconds: elapsedSeconds,
+          segmentStartedAt: segmentStartedAt,
+        ),
+      );
+    case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.pausedSecond:
+      return _StatusRow(
+        icon: Icons.pause,
+        iconSize: 14,
+        clock: _ListMatchClock(
+          status: status,
+          baseSeconds: elapsedSeconds,
+          segmentStartedAt: segmentStartedAt,
+        ),
+      );
+  }
+}
+
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.icon,
+    required this.iconSize,
+    required this.clock,
+  });
+
+  final IconData icon;
+  final double iconSize;
+  final Widget clock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: iconSize, color: Colors.red),
+        const SizedBox(width: 4),
+        clock,
+      ],
     );
   }
 }
@@ -141,7 +206,7 @@ class _ListMatchClockState extends State<_ListMatchClock> {
     return Text(
       formatMatchElapsed(_elapsed()),
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: widget.status.runsClock ? Colors.red : Colors.black,
+            color: Colors.red,
             fontWeight: FontWeight.w700,
           ),
     );

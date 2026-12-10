@@ -3,7 +3,7 @@ import "package:flutter/material.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/pages/stats/domain/season_stats.dart";
 
-/// Ranking, when the stat is per player, and one bar per match.
+/// Ranking, when the stat is per player, and one point per match.
 class StatDetailScreen extends StatelessWidget {
   const StatDetailScreen({
     super.key,
@@ -42,7 +42,7 @@ class StatDetailScreen extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   )
-                : _MatchBars(plots: ordered),
+                : _MatchLine(plots: ordered),
           ),
           if (ranking.isNotEmpty) ...[
             const SizedBox(height: Spacing.m),
@@ -65,31 +65,35 @@ class StatDetailScreen extends StatelessWidget {
   }
 }
 
-class _MatchBars extends StatelessWidget {
-  const _MatchBars({required this.plots});
+class _MatchLine extends StatelessWidget {
+  const _MatchLine({required this.plots});
 
   final List<MatchPlot> plots;
 
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    return BarChart(
-      BarChartData(
-        barGroups: [
-          for (var index = 0; index < plots.length; index++)
-            BarChartGroupData(
-              x: index,
-              barRods: [
-                BarChartRodData(
-                  toY: plots[index].value,
-                  color: color,
-                  width: plots.length > 8 ? 8 : 14,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(3),
-                  ),
-                ),
-              ],
-            ),
+    var peak = 0.0;
+    for (final plot in plots) {
+      if (plot.value > peak) peak = plot.value;
+    }
+    return LineChart(
+      LineChartData(
+        minY: 0,
+        maxY: peak <= 0 ? 1 : peak * 1.2,
+        lineBarsData: [
+          LineChartBarData(
+            spots: [
+              for (var index = 0; index < plots.length; index++)
+                FlSpot(index.toDouble(), plots[index].value),
+            ],
+            isCurved: true,
+            preventCurveOverShooting: true,
+            color: color,
+            barWidth: 3,
+            isStrokeCapRound: true,
+            dotData: const FlDotData(show: true),
+          ),
         ],
         titlesData: FlTitlesData(
           topTitles: const AxisTitles(
@@ -104,12 +108,14 @@ class _MatchBars extends StatelessWidget {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
+              interval: 1,
               reservedSize: 28,
               getTitlesWidget: (value, meta) {
                 final index = value.toInt();
                 if (index < 0 || index >= plots.length) {
                   return const SizedBox.shrink();
                 }
+                if (value != index.toDouble()) return const SizedBox.shrink();
                 if (plots.length > 6 && index.isOdd) {
                   return const SizedBox.shrink();
                 }
@@ -126,14 +132,16 @@ class _MatchBars extends StatelessWidget {
         ),
         gridData: const FlGridData(drawVerticalLine: false),
         borderData: FlBorderData(show: false),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              final plot = plots[group.x];
-              return BarTooltipItem(
-                "${plot.label}\n${plot.value}",
-                const TextStyle(color: Colors.white, fontSize: 12),
-              );
+        lineTouchData: LineTouchData(
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipItems: (spots) {
+              return [
+                for (final spot in spots)
+                  LineTooltipItem(
+                    "${plots[spot.x.toInt()].label}\n${plots[spot.x.toInt()].value}",
+                    const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+              ];
             },
           ),
         ),

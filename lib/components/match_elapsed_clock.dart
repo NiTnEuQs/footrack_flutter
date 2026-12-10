@@ -11,6 +11,7 @@ class MatchElapsedClock extends StatefulWidget {
     required this.status,
     required this.baseSeconds,
     this.segmentStartedAt,
+    this.textStyle,
   });
 
   final MatchClockController controller;
@@ -21,6 +22,9 @@ class MatchElapsedClock extends StatefulWidget {
 
   /// When the current running segment began. Null while paused or stopped.
   final DateTime? segmentStartedAt;
+
+  /// Shared with the other fullscreen top-bar texts so they stay one size.
+  final TextStyle? textStyle;
 
   @override
   State<MatchElapsedClock> createState() => _MatchElapsedClockState();
@@ -56,16 +60,22 @@ class _MatchElapsedClockState extends State<MatchElapsedClock> {
     return StreamBuilder<Duration>(
       stream: widget.controller.elapsed,
       initialData: widget.controller.current,
-      builder: (context, snapshot) {
-        final ticking = widget.controller.isRunning ? snapshot.data : null;
-        final shown = ticking ?? widget.controller.current;
+      builder: (context, _) {
+        // The stream only schedules the rebuild. Reading the controller
+        // shows a half-time jump on this frame, instead of the previous tick
+        // until the next one-second event.
+        final shown = widget.controller.current;
         final running = widget.status.runsClock;
+        final base = widget.textStyle ??
+            Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                );
         return Text(
           formatMatchElapsed(shown),
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: running ? Colors.red : null,
-                fontWeight: FontWeight.w700,
-              ),
+          style: base?.copyWith(
+            color: running ? Colors.red : base.color,
+            fontWeight: FontWeight.w700,
+          ),
         );
       },
     );

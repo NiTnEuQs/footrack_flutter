@@ -182,6 +182,7 @@ class _FieldPlayer extends StatelessWidget {
       onLeave: (_) => _clearHint(dropHint, label),
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
+        final hot = candidate.isNotEmpty;
         return Draggable<String>(
           data: player.id,
           dragAnchorStrategy: feedbackAboveFinger,
@@ -201,7 +202,8 @@ class _FieldPlayer extends StatelessWidget {
             onTap: onTap,
             child: _PlayerDisc(
               player: player,
-              highlighted: highlighted,
+              highlighted: highlighted || hot,
+              hot: hot,
             ),
           ),
         );
@@ -230,6 +232,7 @@ class _EmptySlot extends StatelessWidget {
       onLeave: (_) => _clearHint(dropHint, label),
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
+        final hot = candidate.isNotEmpty;
         return Center(
           child: SizedBox(
             width: 44,
@@ -237,8 +240,11 @@ class _EmptySlot extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0x22FFFFFF),
-                border: Border.all(color: Colors.white),
+                color: hot ? const Color(0xAAFFF59D) : const Color(0x22FFFFFF),
+                border: Border.all(
+                  color: hot ? const Color(0xFFF9A825) : Colors.white,
+                  width: hot ? 3 : 1,
+                ),
               ),
               child: Center(
                 child: Text(
@@ -298,12 +304,14 @@ class _PlayerDisc extends StatelessWidget {
   const _PlayerDisc({
     required this.player,
     required this.highlighted,
+    this.hot = false,
     this.lifting = false,
     this.hint,
   });
 
   final PitchPlayer player;
   final bool highlighted;
+  final bool hot;
   final bool lifting;
   final String? hint;
 
@@ -322,24 +330,38 @@ class _PlayerDisc extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: player.delegate
+                    color: hot
                         ? const Color(0xFFF9A825)
-                        : highlighted
-                            ? const Color(0xFF1565C0)
-                            : (goalkeeper
-                                ? const Color(0xFFF9A825)
-                                : Colors.white),
-                    width: highlighted || player.delegate ? 3 : 2,
+                        : player.delegate
+                            ? const Color(0xFFF9A825)
+                            : highlighted
+                                ? const Color(0xFF1565C0)
+                                : (goalkeeper
+                                    ? const Color(0xFFF9A825)
+                                    : Colors.white),
+                    width: hot || highlighted
+                        ? 4
+                        : player.delegate
+                            ? 3
+                            : 2,
                   ),
-                  boxShadow: lifting
+                  boxShadow: hot
                       ? const [
                           BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 8,
-                            offset: Offset(0, 3),
+                            color: Color(0xCCF9A825),
+                            blurRadius: 12,
+                            spreadRadius: 2,
                           ),
                         ]
-                      : null,
+                      : lifting
+                          ? const [
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 8,
+                                offset: Offset(0, 3),
+                              ),
+                            ]
+                          : null,
                 ),
                 child: PlayerPhoto(
                   photoUrl: player.photoUrl,

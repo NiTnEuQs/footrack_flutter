@@ -22,9 +22,6 @@ final clubChoseProvider = StateProvider<Club?>((_) => null);
 final seasonChoseProvider = StateProvider<Season?>((_) => null);
 final matchChoseProvider = StateProvider<Match?>((_) => null);
 
-/// True while [MatchScreen] is the open route, so the live banner stays hidden.
-final matchScreenOpenProvider = StateProvider<bool>((_) => false);
-
 final userProvider =
     Provider<User?>((ref) => ref.watch(userStreamProvider).value);
 

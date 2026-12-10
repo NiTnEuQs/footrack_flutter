@@ -7,6 +7,7 @@ import "package:footrack_front/components/live_match_banner.dart";
 import "package:footrack_front/core/ui/themes/footrack_themes.dart";
 import "package:footrack_front/firebase_options.dart";
 import "package:footrack_front/pages/loading/ui/loading_screen.dart";
+import "package:footrack_front/utils/live_banner.dart";
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +30,7 @@ class App extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: navigatorKey,
+      navigatorObservers: [matchRouteObserver],
       title: "Footrack",
       theme: themeLight,
       darkTheme: themeDark,

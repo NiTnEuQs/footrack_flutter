@@ -7,67 +7,102 @@ import "package:footrack_front/models/extensions/opponent_extension.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/pages/match/ui/match_screen.dart";
+import "package:footrack_front/utils/live_banner.dart";
 import "package:footrack_front/utils/match_clock.dart";
 
 /// Red strip shown on every screen except the match itself, while a match
-/// is underway. Several matches open a picker.
-class LiveMatchBanner extends ConsumerWidget {
+/// is underway (playing, timeout or the second half). Several matches open
+/// a picker.
+class LiveMatchBanner extends ConsumerStatefulWidget {
   const LiveMatchBanner({super.key, required this.navigatorKey});
 
   final GlobalKey<NavigatorState> navigatorKey;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(matchScreenOpenProvider)) return const SizedBox.shrink();
+  ConsumerState<LiveMatchBanner> createState() => _LiveMatchBannerState();
+}
+
+class _LiveMatchBannerState extends ConsumerState<LiveMatchBanner> {
+  String? _seasonId;
+  List<Match> _sticky = const [];
+  final Map<String, String> _names = {};
+
+  @override
+  Widget build(BuildContext context) {
     final season = ref.watch(seasonChoseProvider);
-    if (season == null) return const SizedBox.shrink();
-    final underway = season
-        .getMatchs(ref)
-        .where((match) => matchIsUnderway(match.getStatus()))
-        .toList();
-    if (underway.isEmpty) return const SizedBox.shrink();
+    final incoming = season == null ? const <Match>[] : season.getMatchs(ref);
+    _sticky = stickyUnderway<Match>(
+      seasonChanged: season == null || season.id != _seasonId,
+      incoming: incoming,
+      previous: _sticky,
+      underway: (match) => matchIsUnderway(match.getStatus()),
+    );
+    _seasonId = season?.id;
+    final underway = _sticky;
+    final names = <String, String>{
+      for (final match in underway) match.id: _name(match),
+    };
     final label = underway.length == 1
-        ? "Match en cours · ${underway.first.getOpponent(ref).getName(defaultValue: "Adversaire")}"
+        ? "Match en cours · ${names[underway.first.id] ?? "Adversaire"}"
         : "${underway.length} matchs en cours";
-    return Material(
-      color: const Color(0xFFC62828),
-      child: SafeArea(
-        bottom: false,
-        child: InkWell(
-          onTap: () => _open(context, ref, underway),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                const Icon(Icons.sports_soccer, color: Colors.white, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: matchRouteObserver.onMatch,
+      builder: (context, onMatch, _) {
+        if (onMatch || underway.isEmpty) return const SizedBox.shrink();
+        return Material(
+          color: const Color(0xFFC62828),
+          child: SafeArea(
+            bottom: false,
+            child: InkWell(
+              onTap: () => _open(underway, names),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.sports_soccer,
                       color: Colors.white,
-                      fontWeight: FontWeight.w700,
+                      size: 18,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: Colors.white),
+                  ],
                 ),
-                const Icon(Icons.chevron_right, color: Colors.white),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  void _open(BuildContext context, WidgetRef ref, List<Match> matches) {
+  String _name(Match match) {
+    final key = match.id;
+    final loaded = match.getOpponent(ref).getName(defaultValue: "");
+    if (loaded.isNotEmpty) _names[key] = loaded;
+    return _names[key] ?? "Adversaire";
+  }
+
+  void _open(List<Match> matches, Map<String, String> names) {
     if (matches.length == 1) {
-      _push(ref, matches.first);
+      _push(matches.first);
       return;
     }
-    final navigator = navigatorKey.currentState;
-    final dialogContext = navigatorKey.currentContext;
+    final navigator = widget.navigatorKey.currentState;
+    final dialogContext = widget.navigatorKey.currentContext;
     if (navigator == null || dialogContext == null) return;
     showDialog<void>(
       context: dialogContext,
@@ -79,13 +114,11 @@ class LiveMatchBanner extends ConsumerWidget {
             children: [
               for (final match in matches)
                 ListTile(
-                  title: Text(
-                    match.getOpponent(ref).getName(defaultValue: "Adversaire"),
-                  ),
+                  title: Text(names[match.id] ?? "Adversaire"),
                   subtitle: Text(match.getStatus().format()),
                   onTap: () {
                     Navigator.pop(dialogContext);
-                    _push(ref, match);
+                    _push(match);
                   },
                 ),
             ],
@@ -95,10 +128,13 @@ class LiveMatchBanner extends ConsumerWidget {
     );
   }
 
-  void _push(WidgetRef ref, Match match) {
+  void _push(Match match) {
     ref.read(matchChoseProvider.notifier).state = match;
-    navigatorKey.currentState?.push(
-      MaterialPageRoute<void>(builder: (_) => const MatchScreen()),
+    widget.navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: matchScreenRouteName),
+        builder: (_) => const MatchScreen(),
+      ),
     );
   }
 }

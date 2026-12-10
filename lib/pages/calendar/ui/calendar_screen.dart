@@ -6,6 +6,7 @@ import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/pages/calendar/components/calendar_list.dart";
 import "package:footrack_front/pages/match/ui/match_screen.dart";
+import "package:footrack_front/utils/live_banner.dart";
 
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
@@ -41,6 +42,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
+        settings: const RouteSettings(name: matchScreenRouteName),
         builder: (context) => const MatchScreen(),
       ),
     );

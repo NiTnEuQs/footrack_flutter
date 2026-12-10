@@ -10,6 +10,7 @@ import "package:footrack_front/models/extensions/match_extension.dart";
 import "package:footrack_front/models/extensions/opponent_extension.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/pages/match/ui/match_screen.dart";
+import "package:footrack_front/utils/live_banner.dart";
 
 class SeasonScreen extends ConsumerWidget {
   const SeasonScreen({super.key});
@@ -36,6 +37,7 @@ class SeasonScreen extends ConsumerWidget {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
+                        settings: const RouteSettings(name: matchScreenRouteName),
                         builder: (_) => const MatchScreen(),
                       ),
                     );

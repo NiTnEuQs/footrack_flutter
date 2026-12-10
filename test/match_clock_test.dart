@@ -186,6 +186,66 @@ void main() {
     );
   });
 
+  test("half time jumps the stored total before the next tick", () {
+    final start = DateTime(2026, 6, 1, 12);
+    final first = const MatchClock().sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: const Duration(minutes: 12, seconds: 34),
+      now: start,
+    );
+    final atHalf = start.add(const Duration(seconds: 20));
+    final second = first.sync(
+      status: MatchStatusEnum.playingSecond,
+      stored: const Duration(minutes: 25),
+      now: atHalf,
+    );
+
+    expect(second.elapsedAt(atHalf), const Duration(minutes: 25));
+    expect(
+      formatMatchElapsed(second.elapsedAt(atHalf)),
+      "25:00",
+    );
+
+    final grass = second.sync(
+      status: MatchStatusEnum.playingSecond,
+      stored: const Duration(minutes: 45),
+      now: atHalf,
+    );
+    expect(formatMatchElapsed(grass.elapsedAt(atHalf)), "45:00");
+  });
+
+  testWidgets("half time shows 25:00 and 45:00 on the same frame",
+      (tester) async {
+    final now = DateTime(2026, 6, 1, 12);
+    final controller = MatchClockController(now: () => now);
+    addTearDown(controller.dispose);
+
+    Future<void> show(MatchStatusEnum status, int seconds) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: MatchElapsedClock(
+            controller: controller,
+            status: status,
+            baseSeconds: seconds,
+            segmentStartedAt: now,
+          ),
+        ),
+      );
+    }
+
+    await show(MatchStatusEnum.playingFirst, 12 * 60 + 34);
+    expect(find.text("12:34"), findsOneWidget);
+
+    await show(MatchStatusEnum.playingSecond, 25 * 60);
+    expect(find.text("25:00"), findsOneWidget);
+
+    await show(MatchStatusEnum.playingSecond, 45 * 60);
+    expect(find.text("45:00"), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
   testWidgets("clock text ticks, then holds on pause and stop", (tester) async {
     var now = DateTime(2026, 6, 1, 12);
     final controller = MatchClockController(now: () => now);

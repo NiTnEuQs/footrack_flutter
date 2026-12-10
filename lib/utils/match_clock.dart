@@ -126,15 +126,19 @@ class MatchClock {
 
   /// Apply a status coming from the match document or from a pause/stop tap.
   ///
-  /// The same running status is ignored so a parent rebuild (a goal, a
-  /// snapshot echo) does not move the segment start back to zero.
+  /// The same status with the same stored total is ignored so a parent
+  /// rebuild (a goal, a snapshot echo) does not move the segment start.
+  /// A new stored total still applies: half time jumps the clock to 25 or
+  /// 45 minutes even if the status was already the second half.
   MatchClock sync({
     required MatchStatusEnum status,
     required Duration stored,
     required DateTime now,
     DateTime? segmentStartedAt,
   }) {
-    if (initialized && status == this.status) return this;
+    if (initialized && status == this.status && stored == accumulated) {
+      return this;
+    }
 
     if (status.runsClock) {
       return MatchClock(
