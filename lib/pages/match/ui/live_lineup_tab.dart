@@ -143,6 +143,11 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     }
 
     String nameOf(String playerId) => _nameOf(playerId, squad, goals, subs);
+    int goalsOf(String playerId) =>
+        goals.where((goal) => goal.scorer?.path == playerId).length;
+    int assistsOf(String playerId) => goals
+        .where((goal) => !goal.passerPending && goal.passer?.path == playerId)
+        .length;
     String? sinBinLabelOf(String playerId) {
       if (sentOff.contains(playerId)) return null;
       final card = _activeSinBin(cards, playerId, elapsed);
@@ -164,6 +169,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         goalkeeper: slot == 0,
         photoUrl: _photoOf(playerId, squad),
         cards: cardColors[playerId] ?? const [],
+        goals: goalsOf(playerId),
+        assists: assistsOf(playerId),
         delegate: _isDelegate(squad, playerId),
       );
     });
@@ -178,6 +185,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             goalkeeper: false,
             photoUrl: _photoOf(player.player!.path, squad),
             cards: cardColors[player.player!.path] ?? const [],
+            goals: goalsOf(player.player!.path),
+            assists: assistsOf(player.player!.path),
             sentOff: sentOff.contains(player.player!.path),
             sinBinLabel: sinBinLabelOf(player.player!.path),
             delegate: _isDelegate(squad, player.player!.path),
@@ -1740,6 +1749,16 @@ class _BenchLabel extends StatelessWidget {
                 height: 1.1,
               ),
             ),
+            if (player.goals > 0 || player.assists > 0)
+              Text(
+                "${player.goals} but${player.goals > 1 ? "s" : ""} · ${player.assists} passe${player.assists > 1 ? "s" : ""}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 9,
+                  height: 1.1,
+                ),
+              ),
             if (sentOff)
               Text(
                 "Expulsé",

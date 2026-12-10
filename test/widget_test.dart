@@ -58,6 +58,8 @@ void main() {
                   name: "Hugo",
                   goalkeeper: false,
                   cards: [CardColor.yellow, CardColor.red],
+                  goals: 2,
+                  assists: 1,
                 ),
               },
               onTapPlayer: (_) {},
@@ -71,8 +73,11 @@ void main() {
 
     expect(find.byKey(const ValueKey("card-0-yellow")), findsOneWidget);
     expect(find.byKey(const ValueKey("card-1-red")), findsOneWidget);
-    expect(find.byKey(const ValueKey("goals-2")), findsNothing);
-    expect(find.byKey(const ValueKey("assists-1")), findsNothing);
+    expect(find.byKey(const ValueKey("goals-2")), findsOneWidget);
+    expect(find.byKey(const ValueKey("assists-1")), findsOneWidget);
+    expect(find.text("2"), findsOneWidget);
+    expect(find.text("1"), findsOneWidget);
+    expect(find.byKey(const ValueKey("fouls-2")), findsNothing);
   });
 
   testWidgets("a sending-off blocks the empty slot", (tester) async {

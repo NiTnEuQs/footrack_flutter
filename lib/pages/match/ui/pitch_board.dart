@@ -25,6 +25,8 @@ class PitchPlayer {
     required this.goalkeeper,
     this.photoUrl,
     this.cards = const [],
+    this.goals = 0,
+    this.assists = 0,
     this.sentOff = false,
     this.sinBinLabel,
     this.benchMinutes,
@@ -36,6 +38,8 @@ class PitchPlayer {
   final bool goalkeeper;
   final String? photoUrl;
   final List<CardColor> cards;
+  final int goals;
+  final int assists;
   final bool sentOff;
 
   /// Countdown such as `1:20` while a two-minute exclusion is running.
@@ -413,6 +417,28 @@ class _PlayerDisc extends StatelessWidget {
                   top: -2,
                   child: _CardMarks(colors: player.cards),
                 ),
+              if (player.goals > 0)
+                Positioned(
+                  left: -4,
+                  bottom: -2,
+                  child: _CountBadge(
+                    countKey: "goals-${player.goals}",
+                    count: player.goals,
+                    semantics: "buts ${player.goals}",
+                    color: const Color(0xFF2E7D32),
+                  ),
+                ),
+              if (player.assists > 0)
+                Positioned(
+                  left: player.goals > 0 ? 12 : -4,
+                  bottom: -2,
+                  child: _CountBadge(
+                    countKey: "assists-${player.assists}",
+                    count: player.assists,
+                    semantics: "passes ${player.assists}",
+                    color: const Color(0xFF1565C0),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 2),
@@ -490,6 +516,45 @@ Color _cardPaint(CardColor color) {
       return const Color(0xFFF9A825);
     case CardColor.red:
       return const Color(0xFFC62828);
+  }
+}
+
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({
+    required this.countKey,
+    required this.count,
+    required this.semantics,
+    required this.color,
+  });
+
+  final String countKey;
+  final int count;
+  final String semantics;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: semantics,
+      child: Container(
+        key: ValueKey(countKey),
+        width: 16,
+        height: 16,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+        ),
+        child: Text(
+          "$count",
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
   }
 }
 
