@@ -1,3 +1,4 @@
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_lineup.dart";
 
 /// Minute stamped on a live event.
@@ -74,19 +75,15 @@ class StoredPlacement {
     required this.moves,
     required this.sortMillis,
     required this.minute,
-    this.formatBefore,
-    this.formationBefore,
   });
 
   final String id;
   final List<PlayerMove> moves;
   final int sortMillis;
   final int? minute;
-  final String? formatBefore;
-  final String? formationBefore;
 }
 
-enum HistoryKind { goal, passer, substitution, placement }
+enum HistoryKind { goal, passer, substitution, placement, card, foul }
 
 class HistoryRow {
   const HistoryRow({
@@ -101,6 +98,9 @@ class HistoryRow {
     this.placementId,
     this.playerInId,
     this.playerOutId,
+    this.cardId,
+    this.foulId,
+    this.playerId,
   });
 
   final String id;
@@ -114,6 +114,9 @@ class HistoryRow {
   final String? placementId;
   final String? playerInId;
   final String? playerOutId;
+  final String? cardId;
+  final String? foulId;
+  final String? playerId;
 }
 
 /// Newest action first. Passes are their own rows so each one can be undone
@@ -123,6 +126,8 @@ List<HistoryRow> buildLiveHistory({
   required List<StoredGoal> goals,
   required List<StoredSub> subs,
   required List<StoredPlacement> placements,
+  List<StoredCard> cards = const [],
+  List<StoredFoul> fouls = const [],
   required String Function(String playerId) name,
 }) {
   final rows = <HistoryRow>[];
@@ -178,10 +183,42 @@ List<HistoryRow> buildLiveHistory({
         id: "placement:${placement.id}",
         kind: HistoryKind.placement,
         title: _placementTitle(placement, name),
-        subtitle: placement.formatBefore == null ? "Composition" : "Format",
+        subtitle: "Composition",
         minute: placement.minute,
         sortMillis: placement.sortMillis,
         placementId: placement.id,
+      ),
+    );
+  }
+
+  for (final card in cards) {
+    rows.add(
+      HistoryRow(
+        id: "card:${card.id}",
+        kind: HistoryKind.card,
+        title: card.color.historyTitle,
+        subtitle: card.sentOff
+            ? "Expulsion de ${livePlayerName(card.playerId, name)}"
+            : livePlayerName(card.playerId, name),
+        minute: card.minute,
+        sortMillis: card.createdAtMillis,
+        cardId: card.id,
+        playerId: card.playerId,
+      ),
+    );
+  }
+
+  for (final foul in fouls) {
+    rows.add(
+      HistoryRow(
+        id: "foul:${foul.id}",
+        kind: HistoryKind.foul,
+        title: "Faute de ${livePlayerName(foul.playerId, name)}",
+        subtitle: "",
+        minute: foul.minute,
+        sortMillis: foul.createdAtMillis,
+        foulId: foul.id,
+        playerId: foul.playerId,
       ),
     );
   }
@@ -220,7 +257,6 @@ String _placementTitle(
   StoredPlacement placement,
   String Function(String playerId) name,
 ) {
-  if (placement.formatBefore != null) return "Changement de format";
   if (placement.moves.length != 1) return "Échange de postes";
   final move = placement.moves.first;
   final player = livePlayerName(move.playerId, name);

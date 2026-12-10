@@ -4,7 +4,6 @@
 /// player returns to the bench.
 class LiveChange {
   const LiveChange({
-    this.pitchFormat,
     this.formation,
     this.slots = const {},
     this.createGoal = false,
@@ -20,9 +19,19 @@ class LiveChange {
     this.playerOutPath,
     this.substituteMinute,
     this.deleteSubstituteId,
+    this.createCard = false,
+    this.cardPlayerPath,
+    this.cardColor,
+    this.cardMinute,
+    this.cardSentOff = false,
+    this.cardSlotBefore,
+    this.deleteCardId,
+    this.createFoul = false,
+    this.foulPlayerPath,
+    this.foulMinute,
+    this.deleteFoulId,
   });
 
-  final String? pitchFormat;
   final String? formation;
   final Map<String, int?> slots;
 
@@ -42,11 +51,31 @@ class LiveChange {
   final String? playerOutPath;
   final int? substituteMinute;
   final String? deleteSubstituteId;
+
+  final bool createCard;
+  final String? cardPlayerPath;
+  final String? cardColor;
+  final int? cardMinute;
+  final bool cardSentOff;
+  final int? cardSlotBefore;
+  final String? deleteCardId;
+
+  final bool createFoul;
+  final String? foulPlayerPath;
+  final int? foulMinute;
+  final String? deleteFoulId;
 }
 
 class LiveChangeResult {
-  const LiveChangeResult({this.goalId, this.substituteId});
+  const LiveChangeResult({
+    this.goalId,
+    this.substituteId,
+    this.cardId,
+    this.foulId,
+  });
 
   final String? goalId;
   final String? substituteId;
+  final String? cardId;
+  final String? foulId;
 }

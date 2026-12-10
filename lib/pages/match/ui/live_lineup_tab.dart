@@ -5,20 +5,28 @@ import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/database/live_change.dart";
 import "package:footrack_front/enums/match_status_enum.dart";
 import "package:footrack_front/enums/player_roles_enum.dart";
+import "package:footrack_front/components/player_photo.dart";
 import "package:footrack_front/models/extensions/goal_extension.dart";
+import "package:footrack_front/models/extensions/match_card_extension.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
+import "package:footrack_front/models/extensions/match_foul_extension.dart";
 import "package:footrack_front/models/extensions/player_extension.dart";
+import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/extensions/squad_player_extension.dart";
 import "package:footrack_front/models/extensions/substitute_extension.dart";
 import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
+import "package:footrack_front/models/match_card.dart";
+import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/player.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/domain/live_lineup.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/ui/pitch_board.dart";
+import "package:footrack_front/pages/match/ui/player_action_dialog.dart";
 import "package:footrack_front/pages/squad/ui/squad_screen.dart";
 
 class LiveLineupTab extends ConsumerStatefulWidget {
@@ -36,8 +44,12 @@ class LiveLineupTab extends ConsumerStatefulWidget {
 class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     with AutomaticKeepAliveClientMixin {
   final List<StoredPlacement> _placements = [];
+  final List<StoredCard> _localCards = [];
+  final List<StoredFoul> _localFouls = [];
+  final Set<String> _hiddenCards = {};
+  final Set<String> _hiddenFouls = {};
+  final Set<String> _pendingSentOff = {};
   Map<String, int>? _optimisticSlots;
-  PitchFormat? _optimisticFormat;
   String? _optimisticFormation;
   bool _busy = false;
 
@@ -50,9 +62,18 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     final squad = _squad(watch: true);
     final goals = _goals(watch: true);
     final subs = _subs(watch: true);
-    final sheet = _sheetOf(squad);
+    final cards = _mergedCards(_cardDocs(watch: true));
+    final fouls = _mergedFouls(_foulDocs(watch: true));
+    final format = _format(watch: true);
+    final sheet = _sheetOf(squad, format);
     final marks = slotsOf(sheet.formation);
     final pending = _pendingGoal(goals);
+    final cardColors = <String, List<CardColor>>{};
+    final foulCounts = foulsByPlayer(fouls);
+    final sentOff = sentOffPlayerIds(cards);
+    for (final card in cards) {
+      cardColors.putIfAbsent(card.playerId, () => []).add(card.color);
+    }
 
     String nameOf(String playerId) => _nameOf(playerId, squad, goals, subs);
 
@@ -62,6 +83,9 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         id: playerId,
         name: nameOf(playerId),
         goalkeeper: slot == 0,
+        photoUrl: _photoOf(playerId, squad),
+        cards: cardColors[playerId] ?? const [],
+        fouls: foulCounts[playerId] ?? 0,
       );
     });
 
@@ -73,6 +97,10 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             id: player.player!.path,
             name: nameOf(player.player!.path),
             goalkeeper: false,
+            photoUrl: _photoOf(player.player!.path, squad),
+            cards: cardColors[player.player!.path] ?? const [],
+            fouls: foulCounts[player.player!.path] ?? 0,
+            sentOff: sentOff.contains(player.player!.path),
           ),
     ];
 
@@ -101,6 +129,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           ),
       ],
       placements: _placements,
+      cards: cards,
+      fouls: fouls,
       name: nameOf,
     );
 
@@ -111,8 +141,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         _TacticsBar(
           format: sheet.format,
           formation: sheet.formation,
+          fouls: teamFoulCount(fouls),
           enabled: enabled,
-          onFormat: _onFormat,
           onFormation: _onFormation,
         ),
         if (pending != null)
@@ -161,7 +191,9 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     final squad = watch
         ? widget.match.getSquad(ref)
         : ref.read(widget.match.squadProvider);
-    return squad.where((player) => _isFieldPlayer(player, watch: watch)).toList();
+    return squad
+        .where((player) => _isFieldPlayer(player, watch: watch))
+        .toList();
   }
 
   List<Goal> _goals({required bool watch}) {
@@ -176,6 +208,24 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         : ref.read(widget.match.substitutesProvider);
   }
 
+  List<MatchCard> _cardDocs({required bool watch}) {
+    return watch
+        ? widget.match.getCards(ref)
+        : ref.read(widget.match.cardsProvider);
+  }
+
+  List<MatchFoul> _foulDocs({required bool watch}) {
+    return watch
+        ? widget.match.getFouls(ref)
+        : ref.read(widget.match.foulsProvider);
+  }
+
+  PitchFormat _format({required bool watch}) {
+    final season =
+        watch ? ref.watch(seasonChoseProvider) : ref.read(seasonChoseProvider);
+    return season.getPitchFormat();
+  }
+
   bool _isFieldPlayer(SquadPlayer squadPlayer, {required bool watch}) {
     final player = watch
         ? squadPlayer.getPlayer(ref)
@@ -183,8 +233,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     return player.getRole() == PlayerRoleEnum.player;
   }
 
-  _LineupSheet _sheetOf(List<SquadPlayer> squad) {
-    final format = _optimisticFormat ?? widget.match.getPitchFormat();
+  _LineupSheet _sheetOf(List<SquadPlayer> squad, PitchFormat format) {
     final formation = formationFor(
       format,
       _optimisticFormation ?? widget.match.formation,
@@ -198,7 +247,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       final slot = player.slot;
       if (slot != null) raw[path] = slot;
     }
-    final stored = normalizeSlots(raw, widget.match.getFormation().playersOnField);
+    final stored = normalizeSlots(raw, formation.playersOnField);
     return _LineupSheet(
       format: format,
       formation: formation,
@@ -210,13 +259,10 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   Map<String, int> _visibleSlots(Map<String, int> stored) {
     final optimistic = _optimisticSlots;
     if (optimistic == null) return stored;
-    final formatSynced = _optimisticFormat == null ||
-        _optimisticFormat == widget.match.getPitchFormat();
     final formationSynced = _optimisticFormation == null ||
         _optimisticFormation == widget.match.formation;
-    if (_sameSlots(stored, optimistic) && formatSynced && formationSynced) {
+    if (_sameSlots(stored, optimistic) && formationSynced) {
       _optimisticSlots = null;
-      _optimisticFormat = null;
       _optimisticFormation = null;
       return stored;
     }
@@ -236,17 +282,89 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     setState(() => _optimisticSlots = Map<String, int>.of(slots));
   }
 
-  void _showTactics({
-    required Map<String, int> slots,
-    required PitchFormat format,
-    required String formationId,
-  }) {
+  void _showFormation(String formationId) {
     if (!mounted) return;
-    setState(() {
-      _optimisticSlots = Map<String, int>.of(slots);
-      _optimisticFormat = format;
-      _optimisticFormation = formationId;
-    });
+    setState(() => _optimisticFormation = formationId);
+  }
+
+  List<StoredCard> _mergedCards(List<MatchCard> docs) {
+    final remote = _storedCards(docs);
+    final remoteIds = remote.map((card) => card.id).toSet();
+    _localCards.removeWhere((card) => remoteIds.contains(card.id));
+    _hiddenCards.removeWhere(
+      (id) =>
+          !remoteIds.contains(id) && !_localCards.any((card) => card.id == id),
+    );
+    final merged = <StoredCard>[
+      for (final card in remote)
+        if (!_hiddenCards.contains(card.id)) card,
+      for (final card in _localCards)
+        if (!_hiddenCards.contains(card.id)) card,
+    ]..sort((a, b) => a.createdAtMillis.compareTo(b.createdAtMillis));
+    return merged;
+  }
+
+  List<StoredFoul> _mergedFouls(List<MatchFoul> docs) {
+    final remote = _storedFouls(docs);
+    final remoteIds = remote.map((foul) => foul.id).toSet();
+    _localFouls.removeWhere((foul) => remoteIds.contains(foul.id));
+    _hiddenFouls.removeWhere(
+      (id) =>
+          !remoteIds.contains(id) && !_localFouls.any((foul) => foul.id == id),
+    );
+    return <StoredFoul>[
+      for (final foul in remote)
+        if (!_hiddenFouls.contains(foul.id)) foul,
+      for (final foul in _localFouls)
+        if (!_hiddenFouls.contains(foul.id)) foul,
+    ];
+  }
+
+  List<StoredCard> _storedCards(List<MatchCard> docs) {
+    final cards = <StoredCard>[];
+    for (final card in docs) {
+      final playerId = card.player?.path;
+      final color = cardColorFromStorage(card.color);
+      if (playerId == null || playerId.isEmpty || color == null) continue;
+      cards.add(
+        StoredCard(
+          id: card.id,
+          playerId: playerId,
+          color: color,
+          minute: card.getTime(),
+          createdAtMillis: card.createdAt?.millisecondsSinceEpoch ?? 0,
+          sentOff: card.sentOff,
+          slotBefore: card.slotBefore,
+        ),
+      );
+    }
+    return cards;
+  }
+
+  List<StoredFoul> _storedFouls(List<MatchFoul> docs) {
+    final fouls = <StoredFoul>[];
+    for (final foul in docs) {
+      final playerId = foul.player?.path;
+      if (playerId == null || playerId.isEmpty) continue;
+      fouls.add(
+        StoredFoul(
+          id: foul.id,
+          playerId: playerId,
+          minute: foul.getTime(),
+          createdAtMillis: foul.createdAt?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
+    }
+    return fouls;
+  }
+
+  String? _photoOf(String playerId, List<SquadPlayer> squad) {
+    for (final player in squad) {
+      if (player.player?.path == playerId) {
+        return player.getPlayer(ref).getPhotoUrl();
+      }
+    }
+    return null;
   }
 
   String _nameOf(
@@ -261,16 +379,30 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       }
     }
     for (final goal in goals) {
-      final scorerName = _named(goal.scorer?.path, playerId, goal.getScorer(ref));
+      final scorerName =
+          _named(goal.scorer?.path, playerId, goal.getScorer(ref));
       if (scorerName != null) return scorerName;
-      final passerName = _named(goal.passer?.path, playerId, goal.getPasser(ref));
+      final passerName =
+          _named(goal.passer?.path, playerId, goal.getPasser(ref));
       if (passerName != null) return passerName;
     }
     for (final sub in subs) {
-      final incoming = _named(sub.playerIn?.path, playerId, sub.getPlayerIn(ref));
+      final incoming =
+          _named(sub.playerIn?.path, playerId, sub.getPlayerIn(ref));
       if (incoming != null) return incoming;
-      final outgoing = _named(sub.playerOut?.path, playerId, sub.getPlayerOut(ref));
+      final outgoing =
+          _named(sub.playerOut?.path, playerId, sub.getPlayerOut(ref));
       if (outgoing != null) return outgoing;
+    }
+    for (final card in _cardDocs(watch: false)) {
+      if (card.player?.path != playerId) continue;
+      final named = card.getPlayer(ref).getName();
+      if (named.trim().isNotEmpty) return named;
+    }
+    for (final foul in _foulDocs(watch: false)) {
+      if (foul.player?.path != playerId) continue;
+      final named = foul.getPlayer(ref).getName();
+      if (named.trim().isNotEmpty) return named;
     }
     return "";
   }
@@ -306,41 +438,75 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
   }
 
+  Set<String> _lockedIds() {
+    return {
+      ...sentOffPlayerIds(_mergedCards(_cardDocs(watch: false))),
+      ..._pendingSentOff,
+    };
+  }
+
   Future<void> _onTapPlayer(String playerId, Goal? pending) async {
     if (pending != null) {
       if (pending.scorer?.path == playerId) return;
       await _assignPasser(pending, playerId);
       return;
     }
-    await _score(playerId);
+    if (_lockedIds().contains(playerId)) return;
+    final squad = _squad(watch: false);
+    final action = await showPlayerActions(
+      context,
+      name: _nameOf(playerId, squad, _goals(watch: false), _subs(watch: false)),
+      photoUrl: _photoOf(playerId, squad),
+      format: _format(watch: false),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case GoalAction():
+        await _score(playerId);
+      case FoulAction():
+        await _recordFoul(playerId);
+      case CardAction(:final color):
+        await _recordCard(playerId, color);
+    }
   }
 
   Future<void> _onDropOnPlayer(String draggedId, String targetId) async {
-    final sheet = _sheetOf(_squad(watch: false));
+    final squad = _squad(watch: false);
+    final sheet = _sheetOf(squad, _format(watch: false));
     await _apply(
       planDropOnPlayer(
         slots: sheet.slots,
         draggedId: draggedId,
         targetId: targetId,
+        lockedIds: _lockedIds(),
       ),
     );
   }
 
   Future<void> _onDropOnSlot(String draggedId, int slotIndex) async {
-    final sheet = _sheetOf(_squad(watch: false));
+    final squad = _squad(watch: false);
+    final sheet = _sheetOf(squad, _format(watch: false));
     await _apply(
       planDropOnSlot(
         slots: sheet.slots,
         draggedId: draggedId,
         slotIndex: slotIndex,
         fieldSize: sheet.formation.playersOnField,
+        lockedIds: _lockedIds(),
       ),
     );
   }
 
   Future<void> _onDropOnBench(String draggedId) async {
-    final sheet = _sheetOf(_squad(watch: false));
-    await _apply(planDropOnBench(slots: sheet.slots, draggedId: draggedId));
+    final squad = _squad(watch: false);
+    final sheet = _sheetOf(squad, _format(watch: false));
+    await _apply(
+      planDropOnBench(
+        slots: sheet.slots,
+        draggedId: draggedId,
+        lockedIds: _lockedIds(),
+      ),
+    );
   }
 
   Future<void> _apply(DropPlan plan) async {
@@ -354,40 +520,14 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     }
   }
 
-  Future<void> _onFormat(PitchFormat format) async {
-    final sheet = _sheetOf(_squad(watch: false));
-    if (format == sheet.format) return;
-    final formation = formationsFor(format).first;
-    final after = slotsAfterFormat(sheet.slots, format);
-    final moves = movesForSlotChange(sheet.slots, after);
-    await _commitPlacement(
-      PlacementPlan(slots: after, moves: moves),
-      pitchFormat: format.storageValue,
-      formationId: formation.id,
-      formatBefore: moves.isEmpty ? null : sheet.format.storageValue,
-      formationBefore: moves.isEmpty ? null : sheet.formation.id,
-      recordHistory: moves.isNotEmpty,
-    );
-  }
-
   Future<void> _onFormation(FormationSpec formation) async {
-    final sheet = _sheetOf(_squad(watch: false));
+    final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
     if (formation.id == sheet.formation.id) return;
-    _showTactics(
-      slots: sheet.slots,
-      format: sheet.format,
-      formationId: formation.id,
-    );
+    _showFormation(formation.id);
     final saved = await _run(
       () => _send(LiveChange(formation: formation.id)),
     );
-    if (!saved) {
-      _showTactics(
-        slots: sheet.slots,
-        format: sheet.format,
-        formationId: sheet.formation.id,
-      );
-    }
+    if (saved == null) _showFormation(sheet.formation.id);
   }
 
   Future<void> _score(String scorerPath) async {
@@ -417,8 +557,86 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
   }
 
+  Future<void> _recordCard(String playerId, CardColor color) async {
+    final squad = _squad(watch: false);
+    final sheet = _sheetOf(squad, _format(watch: false));
+    final existing = colorsOf(_mergedCards(_cardDocs(watch: false)), playerId);
+    final decision = planCard(
+      slots: sheet.slots,
+      playerId: playerId,
+      color: color,
+      existingColors: existing,
+    );
+    if (decision.sentOff) {
+      _showSlots(decision.slots);
+      setState(() => _pendingSentOff.add(playerId));
+    }
+    final minute = _minute();
+    final saved = await _run(
+      () => _send(
+        LiveChange(
+          slots: decision.sentOff ? _writes(sheet, decision.slots) : const {},
+          createCard: true,
+          cardPlayerPath: playerId,
+          cardColor: color.storageValue,
+          cardMinute: minute,
+          cardSentOff: decision.sentOff,
+          cardSlotBefore: decision.slotBefore,
+        ),
+      ),
+    );
+    if (saved == null) {
+      if (decision.sentOff) {
+        _showSlots(sheet.slots);
+        setState(() => _pendingSentOff.remove(playerId));
+      }
+      return;
+    }
+    final cardId = saved.cardId;
+    if (cardId == null || !mounted) return;
+    setState(() {
+      _pendingSentOff.remove(playerId);
+      _localCards.add(
+        StoredCard(
+          id: cardId,
+          playerId: playerId,
+          color: color,
+          minute: minute,
+          createdAtMillis: DateTime.now().millisecondsSinceEpoch,
+          sentOff: decision.sentOff,
+          slotBefore: decision.slotBefore,
+        ),
+      );
+    });
+  }
+
+  Future<void> _recordFoul(String playerId) async {
+    final minute = _minute();
+    final saved = await _run(
+      () => _send(
+        LiveChange(
+          createFoul: true,
+          foulPlayerPath: playerId,
+          foulMinute: minute,
+        ),
+      ),
+    );
+    final foulId = saved?.foulId;
+    if (foulId == null || !mounted) return;
+    setState(() {
+      _localFouls.add(
+        StoredFoul(
+          id: foulId,
+          playerId: playerId,
+          minute: minute,
+          createdAtMillis: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+    });
+  }
+
   Future<void> _commitSubstitution(SubstitutionPlan plan) async {
-    final sheet = _sheetOf(_squad(watch: false));
+    final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
     _showSlots(plan.slots);
     final saved = await _run(
       () => _send(
@@ -431,61 +649,30 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         ),
       ),
     );
-    if (!saved) _showSlots(sheet.slots);
+    if (saved == null) _showSlots(sheet.slots);
   }
 
-  Future<void> _commitPlacement(
-    PlacementPlan plan, {
-    String? pitchFormat,
-    String? formationId,
-    String? formatBefore,
-    String? formationBefore,
-    bool recordHistory = true,
-  }) async {
-    final sheet = _sheetOf(_squad(watch: false));
-    final changesTactics = pitchFormat != null || formationId != null;
-    if (changesTactics) {
-      _showTactics(
-        slots: plan.slots,
-        format: pitchFormat == null
-            ? sheet.format
-            : pitchFormatFromStorage(pitchFormat),
-        formationId: formationId ?? sheet.formation.id,
-      );
-    } else {
-      _showSlots(plan.slots);
-    }
+  Future<void> _commitPlacement(PlacementPlan plan) async {
+    final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
+    _showSlots(plan.slots);
     final saved = await _run(
       () => _send(
-        LiveChange(
-          slots: _writes(sheet, plan.slots),
-          pitchFormat: pitchFormat,
-          formation: formationId,
-        ),
+        LiveChange(slots: _writes(sheet, plan.slots)),
       ),
     );
-    if (!saved) {
-      if (changesTactics) {
-        _showTactics(
-          slots: sheet.slots,
-          format: sheet.format,
-          formationId: sheet.formation.id,
-        );
-      } else {
-        _showSlots(sheet.slots);
-      }
+    if (saved == null) {
+      _showSlots(sheet.slots);
       return;
     }
-    if (!recordHistory || plan.moves.isEmpty || !mounted) return;
+    if (plan.moves.isEmpty || !mounted) return;
+    final now = DateTime.now();
     setState(() {
       _placements.add(
         StoredPlacement(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          id: now.microsecondsSinceEpoch.toString(),
           moves: plan.moves,
-          sortMillis: DateTime.now().millisecondsSinceEpoch,
+          sortMillis: now.millisecondsSinceEpoch,
           minute: _minute(),
-          formatBefore: formatBefore,
-          formationBefore: formationBefore,
         ),
       );
     });
@@ -516,7 +703,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         if (playerInId == null || playerOutId == null || substituteId == null) {
           return;
         }
-        final sheet = _sheetOf(_squad(watch: false));
+        final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
         final next = undoSubstitution(sheet.slots, playerInId, playerOutId);
         _showSlots(next);
         final saved = await _run(
@@ -527,49 +714,77 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             ),
           ),
         );
-        if (!saved) _showSlots(sheet.slots);
+        if (saved == null) _showSlots(sheet.slots);
       case HistoryKind.placement:
         final placementId = row.placementId;
         if (placementId == null) return;
         await _undoPlacement(placementId);
+      case HistoryKind.card:
+        final cardId = row.cardId;
+        if (cardId == null) return;
+        await _undoCard(cardId);
+      case HistoryKind.foul:
+        final foulId = row.foulId;
+        if (foulId == null) return;
+        await _undoFoul(foulId);
     }
   }
 
-  Future<void> _undoPlacement(String placementId) async {
-    final placement = _placements.where((item) => item.id == placementId).firstOrNull;
-    if (placement == null) return;
-    final sheet = _sheetOf(_squad(watch: false));
-    final next = undoMoves(sheet.slots, placement.moves);
-    final changesTactics =
-        placement.formatBefore != null || placement.formationBefore != null;
-    if (changesTactics) {
-      _showTactics(
-        slots: next,
-        format: pitchFormatFromStorage(
-          placement.formatBefore ?? sheet.format.storageValue,
-        ),
-        formationId: placement.formationBefore ?? sheet.formation.id,
-      );
-    } else {
-      _showSlots(next);
-    }
+  Future<void> _undoCard(String cardId) async {
+    final card = _cardById(cardId);
+    if (card == null) return;
+    final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
+    final next = lineupAfterCardUndo(
+      slots: sheet.slots,
+      playerId: card.playerId,
+      sentOff: card.sentOff,
+      slotBefore: card.slotBefore,
+    );
+    if (card.sentOff) _showSlots(next);
+    setState(() => _hiddenCards.add(cardId));
     final saved = await _run(
       () => _send(
         LiveChange(
-          slots: _writes(sheet, next),
-          pitchFormat: placement.formatBefore,
-          formation: placement.formationBefore,
+          slots: card.sentOff ? _writes(sheet, next) : const {},
+          deleteCardId: cardId,
         ),
       ),
     );
-    if (!saved || !mounted) {
-      if (!saved) {
-        _showTactics(
-          slots: sheet.slots,
-          format: sheet.format,
-          formationId: sheet.formation.id,
-        );
-      }
+    if (saved != null) return;
+    if (!mounted) return;
+    setState(() => _hiddenCards.remove(cardId));
+    if (card.sentOff) _showSlots(sheet.slots);
+  }
+
+  StoredCard? _cardById(String cardId) {
+    for (final card in _localCards) {
+      if (card.id == cardId) return card;
+    }
+    for (final card in _storedCards(_cardDocs(watch: false))) {
+      if (card.id == cardId) return card;
+    }
+    return null;
+  }
+
+  Future<void> _undoFoul(String foulId) async {
+    setState(() => _hiddenFouls.add(foulId));
+    final saved = await _run(() => _send(LiveChange(deleteFoulId: foulId)));
+    if (saved != null || !mounted) return;
+    setState(() => _hiddenFouls.remove(foulId));
+  }
+
+  Future<void> _undoPlacement(String placementId) async {
+    final placement =
+        _placements.where((item) => item.id == placementId).firstOrNull;
+    if (placement == null) return;
+    final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
+    final next = undoMoves(sheet.slots, placement.moves);
+    _showSlots(next);
+    final saved = await _run(
+      () => _send(LiveChange(slots: _writes(sheet, next))),
+    );
+    if (saved == null || !mounted) {
+      if (saved == null) _showSlots(sheet.slots);
       return;
     }
     setState(() {
@@ -593,28 +808,30 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         );
   }
 
-  /// Returns whether the write was accepted. Shows a snackbar on failure.
-  Future<bool> _run(Future<LiveChangeResult?> Function() send) async {
-    if (_busy) return false;
+  /// Returns the write when it was accepted. Shows a snackbar on failure.
+  Future<LiveChangeResult?> _run(
+      Future<LiveChangeResult?> Function() send) async {
+    if (_busy) return null;
     setState(() => _busy = true);
     try {
       final result = await send();
-      if (!mounted) return false;
+      if (!mounted) return null;
       if (result == null) {
         _toast("Impossible d'enregistrer l'action");
-        return false;
+        return null;
       }
-      return true;
+      return result;
     } catch (_) {
       if (mounted) _toast("Impossible d'enregistrer l'action");
-      return false;
+      return null;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _openSquad() {
@@ -645,39 +862,36 @@ class _TacticsBar extends StatelessWidget {
   const _TacticsBar({
     required this.format,
     required this.formation,
+    required this.fouls,
     required this.enabled,
-    required this.onFormat,
     required this.onFormation,
   });
 
   final PitchFormat format;
   final FormationSpec formation;
+  final int fouls;
   final bool enabled;
-  final ValueChanged<PitchFormat> onFormat;
   final ValueChanged<FormationSpec> onFormation;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Spacing.xs, Spacing.xs2, Spacing.xs, 0),
+      padding:
+          const EdgeInsets.fromLTRB(Spacing.xs, Spacing.xs2, Spacing.xs, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              for (final value in PitchFormat.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: Spacing.xs),
-                  child: ChoiceChip(
-                    label: Text(value.label),
-                    selected: value == format,
-                    onSelected: !enabled
-                        ? null
-                        : (selected) {
-                            if (selected) onFormat(value);
-                          },
-                  ),
-                ),
+              Text(
+                format.label,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(width: Spacing.s),
+              Text(
+                "Fautes $fouls",
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
             ],
           ),
           SingleChildScrollView(
@@ -765,7 +979,7 @@ class _BenchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 92,
+      height: 104,
       child: Row(
         children: [
           DragTarget<String>(
@@ -812,13 +1026,15 @@ class _BenchBar extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
                     itemCount: players.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: Spacing.xs),
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(width: Spacing.xs),
                     itemBuilder: (context, index) {
                       final player = players[index];
                       return _BenchChip(
                         player: player,
-                        enabled: enabled,
-                        onDrop: (draggedId) => onDropOnPlayer(draggedId, player.id),
+                        enabled: enabled && !player.sentOff,
+                        onDrop: (draggedId) =>
+                            onDropOnPlayer(draggedId, player.id),
                       );
                     },
                   ),
@@ -843,7 +1059,8 @@ class _BenchChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DragTarget<String>(
-      onWillAcceptWithDetails: (details) => enabled && details.data != player.id,
+      onWillAcceptWithDetails: (details) =>
+          enabled && details.data != player.id,
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
         return LongPressDraggable<String>(
@@ -852,13 +1069,13 @@ class _BenchChip extends StatelessWidget {
           hapticFeedbackOnStart: true,
           maxSimultaneousDrags: enabled ? 1 : 0,
           dragAnchorStrategy: pointerDragAnchorStrategy,
-          feedback: _BenchLabel(name: player.name, lifting: true),
+          feedback: _BenchLabel(player: player, lifting: true),
           childWhenDragging: Opacity(
             opacity: 0.3,
-            child: _BenchLabel(name: player.name),
+            child: _BenchLabel(player: player),
           ),
           child: _BenchLabel(
-            name: player.name,
+            player: player,
             highlighted: candidate.isNotEmpty,
           ),
         );
@@ -869,23 +1086,26 @@ class _BenchChip extends StatelessWidget {
 
 class _BenchLabel extends StatelessWidget {
   const _BenchLabel({
-    required this.name,
+    required this.player,
     this.highlighted = false,
     this.lifting = false,
   });
 
-  final String name;
+  final PitchPlayer player;
   final bool highlighted;
   final bool lifting;
 
   @override
   Widget build(BuildContext context) {
+    final sentOff = player.sentOff;
+    final name = player.name.isEmpty ? "Joueur" : player.name;
     return Material(
       color: Colors.transparent,
       child: Container(
         constraints: const BoxConstraints(minWidth: 72, maxWidth: 120),
         margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
-        padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
+        padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.xs, vertical: Spacing.xs2),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: highlighted
@@ -893,7 +1113,11 @@ class _BenchLabel extends StatelessWidget {
               : Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: highlighted ? const Color(0xFF1565C0) : Theme.of(context).dividerColor,
+            color: sentOff
+                ? const Color(0xFFC62828)
+                : highlighted
+                    ? const Color(0xFF1565C0)
+                    : Theme.of(context).dividerColor,
           ),
           boxShadow: lifting
               ? const [
@@ -901,14 +1125,31 @@ class _BenchLabel extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Text(
-          shortPitchName(name.isEmpty ? "Joueur" : name),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: highlighted ? Colors.white : null,
-          ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            PlayerPhoto(photoUrl: player.photoUrl, size: 28),
+            const SizedBox(height: 2),
+            Text(
+              shortPitchName(name),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                color: highlighted ? Colors.white : null,
+              ),
+            ),
+            if (sentOff)
+              Text(
+                "Expulsé",
+                style: TextStyle(
+                  fontSize: 10,
+                  color: highlighted ? Colors.white : const Color(0xFFC62828),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -973,7 +1214,8 @@ class _HistoryPanel extends StatelessWidget {
                         dense: true,
                         visualDensity: VisualDensity.compact,
                         title: Text(row.title),
-                        subtitle: row.subtitle.isEmpty ? null : Text(row.subtitle),
+                        subtitle:
+                            row.subtitle.isEmpty ? null : Text(row.subtitle),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

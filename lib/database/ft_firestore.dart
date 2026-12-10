@@ -4,6 +4,8 @@ import "package:footrack_front/models/account.dart";
 import "package:footrack_front/models/club.dart";
 import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
+import "package:footrack_front/models/match_card.dart";
+import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent.dart";
 import "package:footrack_front/models/player.dart";
 import "package:footrack_front/models/season.dart";
@@ -28,6 +30,7 @@ class DatabaseFirestore {
         SeasonKey.teamName.value: m.teamName,
         SeasonKey.from.value: m.from,
         SeasonKey.to.value: m.to,
+        SeasonKey.pitchFormat.value: m.pitchFormat,
       });
       return true;
     } catch (e) {
@@ -154,11 +157,12 @@ class DatabaseFirestore {
   }
 
   // Add a Player
-  Future<bool> addNewPlayer(String? clubId, String? seasonId, Player m) async {
-    if (clubId == null || seasonId == null) return false;
+  Future<String?> addNewPlayer(
+      String? clubId, String? seasonId, Player m) async {
+    if (clubId == null || seasonId == null) return null;
 
     try {
-      await _firestore
+      final created = await _firestore
           .collection("clubs")
           .doc(clubId)
           .collection("seasons")
@@ -169,8 +173,9 @@ class DatabaseFirestore {
         PlayerKey.role.value: m.role,
         PlayerKey.status.value: m.status,
         PlayerKey.birthdate.value: m.birthdate,
+        PlayerKey.photoUrl.value: m.photoUrl,
       });
-      return true;
+      return created.id;
     } catch (e) {
       return Future.error(e);
     }
@@ -334,6 +339,7 @@ class DatabaseFirestore {
         SeasonKey.teamName.value: s.teamName,
         SeasonKey.from.value: s.from,
         SeasonKey.to.value: s.to,
+        SeasonKey.pitchFormat.value: s.pitchFormat,
       });
       return true;
     } catch (e) {
@@ -483,6 +489,7 @@ class DatabaseFirestore {
         PlayerKey.role.value: m.role,
         PlayerKey.status.value: m.status,
         PlayerKey.birthdate.value: m.birthdate,
+        PlayerKey.photoUrl.value: m.photoUrl,
       });
       return true;
     } catch (e) {
@@ -602,11 +609,10 @@ class DatabaseFirestore {
       final now = Timestamp.fromDate(DateTime.now());
       String? goalId;
       String? substituteId;
+      String? cardId;
+      String? foulId;
 
       final tactics = <String, dynamic>{};
-      if (change.pitchFormat != null) {
-        tactics["pitchFormat"] = change.pitchFormat;
-      }
       if (change.formation != null) tactics["formation"] = change.formation;
       if (tactics.isNotEmpty) batch.update(matchRef, tactics);
 
@@ -671,7 +677,54 @@ class DatabaseFirestore {
 
       final deleteSubstituteId = change.deleteSubstituteId;
       if (deleteSubstituteId != null) {
-        batch.delete(matchRef.collection("substitutes").doc(deleteSubstituteId));
+        batch
+            .delete(matchRef.collection("substitutes").doc(deleteSubstituteId));
+      }
+
+      if (change.createCard) {
+        final playerPath = change.cardPlayerPath;
+        final color = change.cardColor;
+        if (playerPath == null || playerPath.isEmpty || color == null)
+          return null;
+        final cardRef = matchRef.collection("cards").doc();
+        cardId = cardRef.id;
+        final data = <String, dynamic>{
+          MatchCardKey.player.value: _firestore.doc(playerPath),
+          "color": color,
+          "sentOff": change.cardSentOff,
+          "createdAt": now,
+          "updatedAt": now,
+        };
+        final minute = change.cardMinute;
+        if (minute != null) data[MatchCardKey.time.value] = minute;
+        final slotBefore = change.cardSlotBefore;
+        if (slotBefore != null) data["slotBefore"] = slotBefore;
+        batch.set(cardRef, data);
+      }
+
+      final deleteCardId = change.deleteCardId;
+      if (deleteCardId != null) {
+        batch.delete(matchRef.collection("cards").doc(deleteCardId));
+      }
+
+      if (change.createFoul) {
+        final playerPath = change.foulPlayerPath;
+        if (playerPath == null || playerPath.isEmpty) return null;
+        final foulRef = matchRef.collection("fouls").doc();
+        foulId = foulRef.id;
+        final data = <String, dynamic>{
+          MatchFoulKey.player.value: _firestore.doc(playerPath),
+          "createdAt": now,
+          "updatedAt": now,
+        };
+        final minute = change.foulMinute;
+        if (minute != null) data[MatchFoulKey.time.value] = minute;
+        batch.set(foulRef, data);
+      }
+
+      final deleteFoulId = change.deleteFoulId;
+      if (deleteFoulId != null) {
+        batch.delete(matchRef.collection("fouls").doc(deleteFoulId));
       }
 
       final hasWrite = tactics.isNotEmpty ||
@@ -680,11 +733,20 @@ class DatabaseFirestore {
           patchGoalId != null ||
           deleteGoalId != null ||
           change.createSubstitute ||
-          deleteSubstituteId != null;
+          deleteSubstituteId != null ||
+          change.createCard ||
+          deleteCardId != null ||
+          change.createFoul ||
+          deleteFoulId != null;
       if (!hasWrite) return const LiveChangeResult();
 
       await batch.commit();
-      return LiveChangeResult(goalId: goalId, substituteId: substituteId);
+      return LiveChangeResult(
+        goalId: goalId,
+        substituteId: substituteId,
+        cardId: cardId,
+        foulId: foulId,
+      );
     } catch (e) {
       return Future.error(e);
     }
@@ -703,8 +765,9 @@ class DatabaseFirestore {
   /// Copies the season document at [seasonId] inside [clubId].
   ///
   /// [keepPlayers], [keepMatches] and [keepOpponents] are independent.
-  /// A kept match is copied with its squad, goals and substitutes. References are
-  /// retargeted onto copied players or opponents when that collection is kept,
+  /// A kept match is copied with its squad, goals, substitutes, cards and fouls.
+  /// References are retargeted onto copied players or opponents when that
+  /// collection is kept,
   /// and left pointing at the source documents otherwise.
   Future<bool> duplicateSeason(
     String? clubId,
@@ -830,6 +893,20 @@ class DatabaseFirestore {
         final squadData = Map<String, dynamic>.from(squadDoc.data());
         _retargetReference(squadData, "player", copiedByPath);
         await batch.set(newMatchRef.collection("squad").doc(), squadData);
+      }
+
+      final cards = await matchDoc.reference.collection("cards").get();
+      for (final cardDoc in cards.docs) {
+        final cardData = Map<String, dynamic>.from(cardDoc.data());
+        _retargetReference(cardData, "player", copiedByPath);
+        await batch.set(newMatchRef.collection("cards").doc(), cardData);
+      }
+
+      final fouls = await matchDoc.reference.collection("fouls").get();
+      for (final foulDoc in fouls.docs) {
+        final foulData = Map<String, dynamic>.from(foulDoc.data());
+        _retargetReference(foulData, "player", copiedByPath);
+        await batch.set(newMatchRef.collection("fouls").doc(), foulData);
       }
     }
   }

@@ -23,6 +23,10 @@ class Player extends Document<Player> {
   @Field()
   String? status;
 
+  /// Download URL of the player portrait in Firebase Storage.
+  @Field()
+  String? photoUrl;
+
   // Overridden
 
   @override

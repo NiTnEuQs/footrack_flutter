@@ -25,15 +25,18 @@ class Season extends Document<Season> {
 
   void init(Ref? ref) {
     firestoreInstance.collection(matchs.ref.path).snapshots().listen((snap) {
-      ref?.read(matchsProvider.notifier).state = snap.map((e) => Match(snapshot: e, ref: ref));
+      ref?.read(matchsProvider.notifier).state =
+          snap.map((e) => Match(snapshot: e, ref: ref));
     });
 
     firestoreInstance.collection(opponents.ref.path).snapshots().listen((snap) {
-      ref?.read(opponentsProvider.notifier).state = snap.map((e) => Opponent(snapshot: e));
+      ref?.read(opponentsProvider.notifier).state =
+          snap.map((e) => Opponent(snapshot: e));
     });
 
     firestoreInstance.collection(players.ref.path).snapshots().listen((snap) {
-      ref?.read(playersProvider.notifier).state = snap.map((e) => Player(snapshot: e));
+      ref?.read(playersProvider.notifier).state =
+          snap.map((e) => Player(snapshot: e));
     });
   }
 
@@ -48,6 +51,10 @@ class Season extends Document<Season> {
 
   @Field()
   Timestamp? to;
+
+  /// `futsal` or `grass`. Absent documents stay on grass.
+  @Field()
+  String? pitchFormat;
 
   // Matchs
 

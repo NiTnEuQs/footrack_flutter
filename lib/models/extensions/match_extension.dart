@@ -8,6 +8,8 @@ import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
+import "package:footrack_front/models/match_card.dart";
+import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
@@ -16,10 +18,13 @@ import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 extension MatchExtension on Match? {
   // Getters
 
-  MatchTypeEnum getType({MatchTypeEnum defaultValue = MatchTypeEnum.championship}) =>
-      this?.type?.let((it) => const MatchTypeConverter().fromJson(it)) ?? defaultValue;
+  MatchTypeEnum getType(
+          {MatchTypeEnum defaultValue = MatchTypeEnum.championship}) =>
+      this?.type?.let((it) => const MatchTypeConverter().fromJson(it)) ??
+      defaultValue;
 
-  DateTime? getDate({DateTime? defaultValue}) => this?.date.toDateTime() ?? defaultValue;
+  DateTime? getDate({DateTime? defaultValue}) =>
+      this?.date.toDateTime() ?? defaultValue;
 
   int? getTime({int? defaultValue}) => this?.time ?? defaultValue;
 
@@ -31,19 +36,29 @@ extension MatchExtension on Match? {
 
   int getHalfTime({int defaultValue = 0}) => this?.halfTime ?? defaultValue;
 
-  PitchFormat getPitchFormat() => pitchFormatFromStorage(this?.pitchFormat);
+  FormationSpec getFormation(PitchFormat format) =>
+      formationFor(format, this?.formation);
 
-  FormationSpec getFormation() => formationFor(getPitchFormat(), this?.formation);
+  int getScoreOpponent({int defaultValue = 0}) =>
+      this?.scoreOpponent ?? defaultValue;
 
-  int getScoreOpponent({int defaultValue = 0}) => this?.scoreOpponent ?? defaultValue;
+  Opponent? getOpponent(WidgetRef ref) =>
+      this?.opponentProvider.let((it) => ref.watch(it));
 
-  Opponent? getOpponent(WidgetRef ref) => this?.opponentProvider.let((it) => ref.watch(it));
+  List<Goal> getGoals(WidgetRef ref) =>
+      this?.goalsProvider.let((it) => ref.watch(it)) ?? [];
 
-  List<Goal> getGoals(WidgetRef ref) => this?.goalsProvider.let((it) => ref.watch(it)) ?? [];
+  List<Substitute> getSubstitutes(WidgetRef ref) =>
+      this?.substitutesProvider.let((it) => ref.watch(it)) ?? [];
 
-  List<Substitute> getSubstitutes(WidgetRef ref) => this?.substitutesProvider.let((it) => ref.watch(it)) ?? [];
+  List<SquadPlayer> getSquad(WidgetRef ref) =>
+      this?.squadProvider.let((it) => ref.watch(it)) ?? [];
 
-  List<SquadPlayer> getSquad(WidgetRef ref) => this?.squadProvider.let((it) => ref.watch(it)) ?? [];
+  List<MatchCard> getCards(WidgetRef ref) =>
+      this?.cardsProvider.let((it) => ref.watch(it)) ?? [];
+
+  List<MatchFoul> getFouls(WidgetRef ref) =>
+      this?.foulsProvider.let((it) => ref.watch(it)) ?? [];
 
   // Others
 

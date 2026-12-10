@@ -1,4 +1,6 @@
 import "package:flutter/material.dart";
+import "package:footrack_front/components/player_photo.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 
 class PitchPlayer {
@@ -6,11 +8,19 @@ class PitchPlayer {
     required this.id,
     required this.name,
     required this.goalkeeper,
+    this.photoUrl,
+    this.cards = const [],
+    this.fouls = 0,
+    this.sentOff = false,
   });
 
   final String id;
   final String name;
   final bool goalkeeper;
+  final String? photoUrl;
+  final List<CardColor> cards;
+  final int fouls;
+  final bool sentOff;
 }
 
 String shortPitchName(String name) {
@@ -19,7 +29,7 @@ String shortPitchName(String name) {
   return "${trimmed.substring(0, 9)}…";
 }
 
-/// The pitch. A short tap scores (or picks a passer). A drag moves the player.
+/// The pitch. A short tap opens the player actions. A drag moves the player.
 class PitchBoard extends StatelessWidget {
   const PitchBoard({
     super.key,
@@ -38,7 +48,8 @@ class PitchBoard extends StatelessWidget {
   final void Function(String draggedId, int slotIndex) onDropOnSlot;
   final String? highlightedPlayerId;
 
-  static const double chipSize = 56;
+  static const double chipWidth = 72;
+  static const double chipHeight = 84;
 
   @override
   Widget build(BuildContext context) {
@@ -69,14 +80,15 @@ class PitchBoard extends StatelessWidget {
     required double width,
     required double height,
   }) {
-    final left = (slot.x * width - chipSize / 2).clamp(0.0, width - chipSize);
-    final top = (slot.y * height - chipSize / 2).clamp(0.0, height - chipSize);
+    final left = (slot.x * width - chipWidth / 2).clamp(0.0, width - chipWidth);
+    final top =
+        (slot.y * height - chipHeight / 2).clamp(0.0, height - chipHeight);
     final player = playersBySlot[slot.index];
     return Positioned(
       left: left,
       top: top,
-      width: chipSize,
-      height: chipSize,
+      width: chipWidth,
+      height: chipHeight,
       child: player == null
           ? _EmptySlot(
               slot: slot,
@@ -114,7 +126,7 @@ class _FieldPlayer extends StatelessWidget {
         return Draggable<String>(
           data: player.id,
           dragAnchorStrategy: pointerDragAnchorStrategy,
-          maxSimultaneousDrags: 1,
+          maxSimultaneousDrags: player.sentOff ? 0 : 1,
           feedback: _PlayerDisc(
             player: player,
             highlighted: highlighted,
@@ -150,22 +162,28 @@ class _EmptySlot extends StatelessWidget {
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
         final hot = candidate.isNotEmpty;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: hot ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF),
-            border: Border.all(
-              color: Colors.white,
-              width: hot ? 2 : 1,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              slot.goalkeeper ? "GB" : "",
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+        return Center(
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: hot ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF),
+                border: Border.all(
+                  color: Colors.white,
+                  width: hot ? 2 : 1,
+                ),
+              ),
+              child: Center(
+                child: Text(
+                  slot.goalkeeper ? "GB" : "",
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),
@@ -191,40 +209,140 @@ class _PlayerDisc extends StatelessWidget {
     final goalkeeper = player.goalkeeper;
     return Material(
       color: Colors.transparent,
-      child: Container(
-        width: PitchBoard.chipSize,
-        height: PitchBoard.chipSize,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: goalkeeper ? const Color(0xFFF9A825) : Colors.white,
-          border: Border.all(
-            color: highlighted ? const Color(0xFF1565C0) : const Color(0xFF1B1B1B),
-            width: highlighted ? 3 : 1,
-          ),
-          boxShadow: lifting
-              ? const [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 8,
-                    offset: Offset(0, 3),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: highlighted
+                        ? const Color(0xFF1565C0)
+                        : (goalkeeper ? const Color(0xFFF9A825) : Colors.white),
+                    width: highlighted ? 3 : 2,
                   ),
-                ]
-              : null,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Text(
+                  boxShadow: lifting
+                      ? const [
+                          BoxShadow(
+                            color: Color(0x66000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: PlayerPhoto(
+                  photoUrl: player.photoUrl,
+                  size: 44,
+                  backgroundColor: goalkeeper
+                      ? const Color(0xFFF9A825)
+                      : const Color(0xFF37474F),
+                ),
+              ),
+              if (player.cards.isNotEmpty)
+                Positioned(
+                  right: -4,
+                  top: -2,
+                  child: _CardMarks(colors: player.cards),
+                ),
+              if (player.fouls > 0)
+                Positioned(
+                  left: -4,
+                  bottom: -2,
+                  child: _FoulBadge(count: player.fouls),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
             shortPitchName(player.name),
             textAlign: TextAlign.center,
-            maxLines: 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              color: Color(0xFF1B1B1B),
-              fontSize: 10,
+              color: Colors.white,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               height: 1.05,
+              shadows: [
+                Shadow(color: Color(0xCC000000), blurRadius: 3),
+              ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardMarks extends StatelessWidget {
+  const _CardMarks({required this.colors});
+
+  final List<CardColor> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < colors.length; index++)
+          Semantics(
+            label: "carton ${colors[index].storageValue}",
+            child: Container(
+              key: ValueKey("card-$index-${colors[index].storageValue}"),
+              width: 8,
+              height: 10,
+              margin: const EdgeInsets.only(bottom: 1),
+              decoration: BoxDecoration(
+                color: _cardPaint(colors[index]),
+                borderRadius: BorderRadius.circular(1),
+                border: Border.all(color: Colors.black54, width: 0.5),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Color _cardPaint(CardColor color) {
+  switch (color) {
+    case CardColor.blue:
+      return const Color(0xFF1565C0);
+    case CardColor.yellow:
+      return const Color(0xFFF9A825);
+    case CardColor.red:
+      return const Color(0xFFC62828);
+  }
+}
+
+class _FoulBadge extends StatelessWidget {
+  const _FoulBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: "fautes $count",
+      child: Container(
+        key: ValueKey("fouls-$count"),
+        width: 16,
+        height: 16,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: Color(0xFF263238),
+          shape: BoxShape.circle,
+        ),
+        child: Text(
+          "$count",
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -238,8 +356,8 @@ class _GhostDisc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: PitchBoard.chipSize,
-      height: PitchBoard.chipSize,
+      width: 44,
+      height: 44,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: const Color(0x33FFFFFF),

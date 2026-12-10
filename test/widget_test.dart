@@ -1,7 +1,9 @@
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/ui/pitch_board.dart";
+import "package:footrack_front/pages/match/ui/player_action_dialog.dart";
 
 void main() {
   testWidgets("a tap on a pitch player selects that player", (tester) async {
@@ -35,5 +37,92 @@ void main() {
     await tester.pump();
 
     expect(tapped, "ali");
+    expect(find.byIcon(Icons.person), findsOneWidget);
+  });
+
+  testWidgets("cards and fouls are visible beside the player", (tester) async {
+    final formation = formationFor(PitchFormat.grass, "4-4-2");
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 480,
+            child: PitchBoard(
+              slots: slotsOf(formation),
+              playersBySlot: const {
+                2: PitchPlayer(
+                  id: "ali",
+                  name: "Hugo",
+                  goalkeeper: false,
+                  cards: [CardColor.yellow, CardColor.red],
+                  fouls: 2,
+                ),
+              },
+              onTapPlayer: (_) {},
+              onDropOnPlayer: (_, __) {},
+              onDropOnSlot: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey("card-0-yellow")), findsOneWidget);
+    expect(find.byKey(const ValueKey("card-1-red")), findsOneWidget);
+    expect(find.byKey(const ValueKey("fouls-2")), findsOneWidget);
+    expect(find.text("2"), findsOneWidget);
+  });
+
+  testWidgets("the player dialog records a goal, a card or a foul in one tap",
+      (tester) async {
+    PlayerAction? chosen;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  chosen = await showPlayerActions(
+                    context,
+                    name: "Hugo",
+                    photoUrl: null,
+                    format: PitchFormat.futsal,
+                  );
+                },
+                child: const Text("open"),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text("open"));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Hugo"), findsOneWidget);
+    expect(find.text("Bleu"), findsOneWidget);
+    expect(find.bySemanticsLabel("Photo manquante"), findsOneWidget);
+
+    await tester.tap(find.text("But"));
+    await tester.pumpAndSettle();
+    expect(chosen, isA<GoalAction>());
+
+    await tester.tap(find.text("open"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Jaune"));
+    await tester.pumpAndSettle();
+    expect(chosen, isA<CardAction>());
+    expect((chosen! as CardAction).color, CardColor.yellow);
+
+    await tester.tap(find.text("open"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Faute"));
+    await tester.pumpAndSettle();
+    expect(chosen, isA<FoulAction>());
   });
 }

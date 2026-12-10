@@ -167,7 +167,11 @@ DropPlan planDropOnPlayer({
   required Map<String, int> slots,
   required String draggedId,
   required String targetId,
+  Set<String> lockedIds = const {},
 }) {
+  if (lockedIds.contains(draggedId) || lockedIds.contains(targetId)) {
+    return const IgnoredDrop();
+  }
   if (draggedId == targetId) return const IgnoredDrop();
   final draggedSlot = slots[draggedId];
   final targetSlot = slots[targetId];
@@ -214,7 +218,9 @@ DropPlan planDropOnSlot({
   required String draggedId,
   required int slotIndex,
   required int fieldSize,
+  Set<String> lockedIds = const {},
 }) {
+  if (lockedIds.contains(draggedId)) return const IgnoredDrop();
   if (slotIndex < 0 || slotIndex >= fieldSize) return const IgnoredDrop();
   final fromSlot = slots[draggedId];
   if (fromSlot == slotIndex) return const IgnoredDrop();
@@ -239,13 +245,16 @@ DropPlan planDropOnSlot({
     slots: slots,
     draggedId: draggedId,
     targetId: occupant,
+    lockedIds: lockedIds,
   );
 }
 
 DropPlan planDropOnBench({
   required Map<String, int> slots,
   required String draggedId,
+  Set<String> lockedIds = const {},
 }) {
+  if (lockedIds.contains(draggedId)) return const IgnoredDrop();
   final fromSlot = slots[draggedId];
   if (fromSlot == null) return const IgnoredDrop();
   final next = Map<String, int>.of(slots)..remove(draggedId);

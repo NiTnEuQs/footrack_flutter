@@ -1,4 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/domain/live_lineup.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
@@ -33,12 +34,21 @@ void main() {
     expect(futsal.map((slot) => slot.index), [0, 1, 2, 3, 4]);
   });
 
-  test("an unknown format stays on grass", () {
+  test("an unknown season format stays on grass", () {
     expect(pitchFormatFromStorage(null), PitchFormat.grass);
     expect(pitchFormatFromStorage("futsal"), PitchFormat.futsal);
+    expect(formationFor(PitchFormat.futsal, "4-4-2").id, "1-2-1");
+    expect(formationsFor(PitchFormat.grass).map((item) => item.id), [
+      "4-4-2",
+      "4-3-3",
+      "4-2-3-1",
+      "3-5-2",
+    ]);
   });
 
-  test("normalize drops out-of-range slots and a second player on the same mark", () {
+  test(
+      "normalize drops out-of-range slots and a second player on the same mark",
+      () {
     final slots = normalizeSlots(
       {"gk": 0, "extra": 8, "a": 1, "b": 1},
       PitchFormat.futsal.playersOnField,
@@ -214,7 +224,8 @@ void main() {
       2,
     );
     expect(
-      eventMinute(matchStarted: true, elapsed: const Duration(minutes: 45, seconds: 5)),
+      eventMinute(
+          matchStarted: true, elapsed: const Duration(minutes: 45, seconds: 5)),
       45,
     );
 
@@ -251,7 +262,8 @@ void main() {
     );
   });
 
-  test("goals, passes and substitutions are listed newest first and undoable", () {
+  test("goals, passes and substitutions are listed newest first and undoable",
+      () {
     String name(String id) => id;
 
     final pending = buildLiveHistory(
@@ -353,23 +365,16 @@ void main() {
     expect(own.single.title, "Contre son camp");
 
     final scored = rows.where((row) => row.goalId == "g2").toList();
-    expect(scored.map((row) => row.kind), [HistoryKind.passer, HistoryKind.goal]);
+    expect(
+        scored.map((row) => row.kind), [HistoryKind.passer, HistoryKind.goal]);
     expect(scored.first.title, "Pas de passeur");
   });
 
-  test("a format change is labelled and a bench return too", () {
+  test("a bench return is labelled in the history", () {
     final rows = buildLiveHistory(
       goals: const [],
       subs: const [],
       placements: const [
-        StoredPlacement(
-          id: "fmt",
-          moves: [PlayerMove(playerId: "wing", fromSlot: 8, toSlot: null)],
-          sortMillis: 2,
-          minute: 1,
-          formatBefore: "grass",
-          formationBefore: "4-4-2",
-        ),
         StoredPlacement(
           id: "off",
           moves: [PlayerMove(playerId: "ali", fromSlot: 3, toSlot: null)],
@@ -380,7 +385,154 @@ void main() {
       name: (id) => id,
     );
 
-    expect(rows.first.title, "Changement de format");
-    expect(rows.last.title, "Banc : ali");
+    expect(rows.single.title, "Banc : ali");
+  });
+
+  test("card colors follow the season format", () {
+    expect(cardColorsFor(PitchFormat.grass), [CardColor.yellow, CardColor.red]);
+    expect(
+      cardColorsFor(PitchFormat.futsal),
+      [CardColor.blue, CardColor.yellow, CardColor.red],
+    );
+    expect(cardColorFromStorage("blue"), CardColor.blue);
+    expect(cardColorFromStorage(null), isNull);
+  });
+
+  test(
+      "a red or a second yellow sends the player off and undo restores the slot",
+      () {
+    const onPitch = {"gk": 0, "ali": 3};
+
+    final yellow = planCard(
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.yellow,
+      existingColors: const [],
+    );
+    expect(yellow.sentOff, isFalse);
+    expect(yellow.slots, onPitch);
+
+    final blue = planCard(
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.blue,
+      existingColors: const [CardColor.yellow],
+    );
+    expect(blue.sentOff, isFalse);
+
+    final secondYellow = planCard(
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.yellow,
+      existingColors: const [CardColor.yellow],
+    );
+    expect(secondYellow.sentOff, isTrue);
+    expect(secondYellow.slotBefore, 3);
+    expect(secondYellow.slots, {"gk": 0});
+    expect(
+      lineupAfterCardUndo(
+        slots: secondYellow.slots,
+        playerId: "ali",
+        sentOff: true,
+        slotBefore: secondYellow.slotBefore,
+      ),
+      onPitch,
+    );
+
+    final red = planCard(
+      slots: onPitch,
+      playerId: "ali",
+      color: CardColor.red,
+      existingColors: const [],
+    );
+    expect(red.sentOff, isTrue);
+    expect(red.slots.containsKey("ali"), isFalse);
+  });
+
+  test("undo of a sending-off leaves a player who took the slot", () {
+    final restored = lineupAfterCardUndo(
+      slots: const {"gk": 0, "sub": 3},
+      playerId: "ali",
+      sentOff: true,
+      slotBefore: 3,
+    );
+
+    expect(restored, {"gk": 0, "sub": 3});
+  });
+
+  test("a sent-off player cannot be dropped back onto the pitch", () {
+    final plan = planDropOnSlot(
+      slots: const {"gk": 0},
+      draggedId: "ali",
+      slotIndex: 3,
+      fieldSize: 5,
+      lockedIds: const {"ali"},
+    );
+    expect(plan, isA<IgnoredDrop>());
+
+    final ontoStarter = planDropOnPlayer(
+      slots: const {"gk": 0, "starter": 2},
+      draggedId: "ali",
+      targetId: "starter",
+      lockedIds: const {"ali"},
+    );
+    expect(ontoStarter, isA<IgnoredDrop>());
+  });
+
+  test("fouls are counted per player and for the team", () {
+    const fouls = [
+      StoredFoul(id: "f1", playerId: "ali", minute: 4, createdAtMillis: 1),
+      StoredFoul(id: "f2", playerId: "boa", minute: 5, createdAtMillis: 2),
+      StoredFoul(id: "f3", playerId: "ali", minute: 9, createdAtMillis: 3),
+    ];
+
+    expect(foulsByPlayer(fouls), {"ali": 2, "boa": 1});
+    expect(teamFoulCount(fouls), 3);
+    expect(teamFoulCount(const []), 0);
+  });
+
+  test("cards and fouls are listed newest first and can be undone on their own",
+      () {
+    final rows = buildLiveHistory(
+      goals: const [],
+      subs: const [],
+      placements: const [],
+      cards: const [
+        StoredCard(
+          id: "c1",
+          playerId: "ali",
+          color: CardColor.yellow,
+          minute: 12,
+          createdAtMillis: 100,
+          sentOff: false,
+        ),
+        StoredCard(
+          id: "c2",
+          playerId: "ali",
+          color: CardColor.red,
+          minute: 40,
+          createdAtMillis: 300,
+          sentOff: true,
+          slotBefore: 4,
+        ),
+      ],
+      fouls: const [
+        StoredFoul(id: "f1", playerId: "boa", minute: 15, createdAtMillis: 200),
+      ],
+      name: (id) => id,
+    );
+
+    expect(rows.map((row) => row.kind), [
+      HistoryKind.card,
+      HistoryKind.foul,
+      HistoryKind.card,
+    ]);
+    expect(rows[0].title, "Carton rouge");
+    expect(rows[0].subtitle, "Expulsion de ali");
+    expect(rows[0].cardId, "c2");
+    expect(rows[1].title, "Faute de boa");
+    expect(rows[1].foulId, "f1");
+    expect(rows[2].title, "Carton jaune");
+    expect(rows[2].subtitle, "ali");
   });
 }
