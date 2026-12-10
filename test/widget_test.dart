@@ -40,7 +40,8 @@ void main() {
     expect(find.byIcon(Icons.person), findsOneWidget);
   });
 
-  testWidgets("cards and fouls are visible beside the player", (tester) async {
+  testWidgets("cards, goals and assists are visible beside the player",
+      (tester) async {
     final formation = formationFor(PitchFormat.grass, "4-4-2");
 
     await tester.pumpWidget(
@@ -57,7 +58,8 @@ void main() {
                   name: "Hugo",
                   goalkeeper: false,
                   cards: [CardColor.yellow, CardColor.red],
-                  fouls: 2,
+                  goals: 2,
+                  assists: 1,
                 ),
               },
               onTapPlayer: (_) {},
@@ -71,8 +73,11 @@ void main() {
 
     expect(find.byKey(const ValueKey("card-0-yellow")), findsOneWidget);
     expect(find.byKey(const ValueKey("card-1-red")), findsOneWidget);
-    expect(find.byKey(const ValueKey("fouls-2")), findsOneWidget);
+    expect(find.byKey(const ValueKey("goals-2")), findsOneWidget);
+    expect(find.byKey(const ValueKey("assists-1")), findsOneWidget);
     expect(find.text("2"), findsOneWidget);
+    expect(find.text("1"), findsOneWidget);
+    expect(find.byKey(const ValueKey("fouls-2")), findsNothing);
   });
 
   testWidgets("the player dialog records a goal, a card or a foul in one tap",
@@ -121,8 +126,48 @@ void main() {
 
     await tester.tap(find.text("open"));
     await tester.pumpAndSettle();
+    expect(find.text("Retirer de la feuille"), findsNothing);
     await tester.tap(find.text("Faute"));
     await tester.pumpAndSettle();
     expect(chosen, isA<FoulAction>());
+  });
+
+  testWidgets("a bench player can be removed from the match sheet",
+      (tester) async {
+    PlayerAction? chosen;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  chosen = await showPlayerActions(
+                    context,
+                    name: "Hugo",
+                    photoUrl: null,
+                    format: PitchFormat.grass,
+                    allowRemove: true,
+                  );
+                },
+                child: const Text("open"),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text("open"));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Jaune"), findsOneWidget);
+    expect(find.text("Rouge"), findsOneWidget);
+    expect(find.text("Retirer de la feuille"), findsOneWidget);
+
+    await tester.tap(find.text("Retirer de la feuille"));
+    await tester.pumpAndSettle();
+    expect(chosen, isA<RemoveFromSheetAction>());
   });
 }

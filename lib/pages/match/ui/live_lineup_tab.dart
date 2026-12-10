@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/components/alert_squad_player.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/database/live_change.dart";
@@ -27,15 +28,38 @@ import "package:footrack_front/pages/match/domain/live_lineup.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/ui/pitch_board.dart";
 import "package:footrack_front/pages/match/ui/player_action_dialog.dart";
-import "package:footrack_front/pages/squad/ui/squad_screen.dart";
+
+/// Published by the live tab so the shared match bar can undo the latest action.
+class LiveUndoHandle {
+  final canUndo = ValueNotifier<bool>(false);
+  Future<void> Function()? undo;
+
+  void publish({
+    required bool canUndo,
+    required Future<void> Function()? undo,
+  }) {
+    this.undo = undo;
+    if (this.canUndo.value != canUndo) {
+      this.canUndo.value = canUndo;
+    }
+  }
+
+  void dispose() {
+    canUndo.dispose();
+  }
+}
 
 class LiveLineupTab extends ConsumerStatefulWidget {
   const LiveLineupTab({
     super.key,
     required this.match,
+    required this.undoHandle,
+    this.onPlayerDragChanged,
   });
 
   final Match match;
+  final LiveUndoHandle undoHandle;
+  final ValueChanged<bool>? onPlayerDragChanged;
 
   @override
   ConsumerState<LiveLineupTab> createState() => _LiveLineupTabState();
@@ -52,6 +76,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   Map<String, int>? _optimisticSlots;
   String? _optimisticFormation;
   bool _busy = false;
+  bool _sidewaysPitch = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -69,13 +94,17 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     final marks = slotsOf(sheet.formation);
     final pending = _pendingGoal(goals);
     final cardColors = <String, List<CardColor>>{};
-    final foulCounts = foulsByPlayer(fouls);
     final sentOff = sentOffPlayerIds(cards);
     for (final card in cards) {
       cardColors.putIfAbsent(card.playerId, () => []).add(card.color);
     }
 
     String nameOf(String playerId) => _nameOf(playerId, squad, goals, subs);
+    int goalsOf(String playerId) =>
+        goals.where((goal) => goal.scorer?.path == playerId).length;
+    int assistsOf(String playerId) => goals
+        .where((goal) => !goal.passerPending && goal.passer?.path == playerId)
+        .length;
 
     final playersBySlot = <int, PitchPlayer>{};
     sheet.slots.forEach((playerId, slot) {
@@ -85,7 +114,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         goalkeeper: slot == 0,
         photoUrl: _photoOf(playerId, squad),
         cards: cardColors[playerId] ?? const [],
-        fouls: foulCounts[playerId] ?? 0,
+        goals: goalsOf(playerId),
+        assists: assistsOf(playerId),
       );
     });
 
@@ -99,7 +129,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             goalkeeper: false,
             photoUrl: _photoOf(player.player!.path, squad),
             cards: cardColors[player.player!.path] ?? const [],
-            fouls: foulCounts[player.player!.path] ?? 0,
+            goals: goalsOf(player.player!.path),
+            assists: assistsOf(player.player!.path),
             sentOff: sentOff.contains(player.player!.path),
           ),
     ];
@@ -135,13 +166,15 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
 
     final enabled = !_busy;
+    widget.undoHandle.undo =
+        !enabled || history.isEmpty ? null : () => _undo(history.first);
+    _scheduleCanUndo(enabled && history.isNotEmpty);
 
     return Column(
       children: [
         _TacticsBar(
           format: sheet.format,
           formation: sheet.formation,
-          fouls: teamFoulCount(fouls),
           enabled: enabled,
           onFormation: _onFormation,
         ),
@@ -152,7 +185,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             onNoPasser: () => _assignPasser(pending, null),
           ),
         Expanded(
-          flex: 5,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               Spacing.xs,
@@ -160,13 +192,33 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
               Spacing.xs,
               Spacing.xs2,
             ),
-            child: PitchBoard(
-              slots: marks,
-              playersBySlot: playersBySlot,
-              highlightedPlayerId: pending?.scorer?.path,
-              onTapPlayer: enabled ? (id) => _onTapPlayer(id, pending) : (_) {},
-              onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
-              onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: RotatedBox(
+                    quarterTurns: _sidewaysPitch ? 1 : 0,
+                    child: PitchBoard(
+                      slots: marks,
+                      playersBySlot: playersBySlot,
+                      highlightedPlayerId: pending?.scorer?.path,
+                      onTapPlayer:
+                          enabled ? (id) => _onTapPlayer(id, pending) : (_) {},
+                      onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
+                      onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
+                      onDragChanged: widget.onPlayerDragChanged,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: _PitchOrientationButton(
+                    sideways: _sidewaysPitch,
+                    onPressed: () =>
+                        setState(() => _sidewaysPitch = !_sidewaysPitch),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -175,16 +227,22 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           enabled: enabled,
           onDropOnBench: _onDropOnBench,
           onDropOnPlayer: _onDropOnPlayer,
-          onAddPlayers: squad.isEmpty ? _openSquad : null,
-        ),
-        _HistoryPanel(
-          rows: history,
-          enabled: enabled,
-          onUndo: _undo,
-          onUndoLatest: history.isEmpty ? null : () => _undo(history.first),
+          onTapPlayer:
+              enabled ? (id) => _onTapPlayer(id, pending, bench: true) : null,
+          onAddPlayer: enabled ? _addSquadPlayer : null,
+          onDragChanged: widget.onPlayerDragChanged,
         ),
       ],
     );
+  }
+
+  void _scheduleCanUndo(bool canUndo) {
+    if (widget.undoHandle.canUndo.value == canUndo) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.undoHandle.canUndo.value == canUndo) return;
+      widget.undoHandle.canUndo.value = canUndo;
+    });
   }
 
   List<SquadPlayer> _squad({required bool watch}) {
@@ -445,19 +503,24 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     };
   }
 
-  Future<void> _onTapPlayer(String playerId, Goal? pending) async {
+  Future<void> _onTapPlayer(
+    String playerId,
+    Goal? pending, {
+    bool bench = false,
+  }) async {
     if (pending != null) {
       if (pending.scorer?.path == playerId) return;
       await _assignPasser(pending, playerId);
       return;
     }
-    if (_lockedIds().contains(playerId)) return;
+    if (!bench && _lockedIds().contains(playerId)) return;
     final squad = _squad(watch: false);
     final action = await showPlayerActions(
       context,
       name: _nameOf(playerId, squad, _goals(watch: false), _subs(watch: false)),
       photoUrl: _photoOf(playerId, squad),
       format: _format(watch: false),
+      allowRemove: bench,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -467,7 +530,38 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         await _recordFoul(playerId);
       case CardAction(:final color):
         await _recordCard(playerId, color);
+      case RemoveFromSheetAction():
+        if (bench) await _removeFromSheet(playerId);
     }
+  }
+
+  Future<void> _removeFromSheet(String playerPath) async {
+    SquadPlayer? target;
+    for (final player in _squad(watch: false)) {
+      if (player.player?.path == playerPath) {
+        target = player;
+        break;
+      }
+    }
+    if (target == null) return;
+    try {
+      final removed = await ref.read(dbProvider).removeSquadPlayer(
+            ref.read(clubChoseProvider)?.id,
+            ref.read(seasonChoseProvider)?.id,
+            widget.match.id,
+            target.id,
+          );
+      if (!removed && mounted) _toast("Impossible de retirer le joueur");
+    } catch (_) {
+      if (mounted) _toast("Impossible de retirer le joueur");
+    }
+  }
+
+  void _addSquadPlayer() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => const AlertSquadPlayer(),
+    );
   }
 
   Future<void> _onDropOnPlayer(String draggedId, String targetId) async {
@@ -833,15 +927,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
-
-  void _openSquad() {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => const SquadScreen(),
-      ),
-    );
-  }
 }
 
 class _LineupSheet {
@@ -862,14 +947,12 @@ class _TacticsBar extends StatelessWidget {
   const _TacticsBar({
     required this.format,
     required this.formation,
-    required this.fouls,
     required this.enabled,
     required this.onFormation,
   });
 
   final PitchFormat format;
   final FormationSpec formation;
-  final int fouls;
   final bool enabled;
   final ValueChanged<FormationSpec> onFormation;
 
@@ -881,19 +964,6 @@ class _TacticsBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                format.label,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(width: Spacing.s),
-              Text(
-                "Fautes $fouls",
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
-          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -967,19 +1037,23 @@ class _BenchBar extends StatelessWidget {
     required this.enabled,
     required this.onDropOnBench,
     required this.onDropOnPlayer,
-    required this.onAddPlayers,
+    required this.onTapPlayer,
+    required this.onAddPlayer,
+    required this.onDragChanged,
   });
 
   final List<PitchPlayer> players;
   final bool enabled;
   final ValueChanged<String> onDropOnBench;
   final void Function(String draggedId, String targetId) onDropOnPlayer;
-  final VoidCallback? onAddPlayers;
+  final ValueChanged<String>? onTapPlayer;
+  final VoidCallback? onAddPlayer;
+  final ValueChanged<bool>? onDragChanged;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 104,
+      height: 72,
       child: Row(
         children: [
           DragTarget<String>(
@@ -988,7 +1062,7 @@ class _BenchBar extends StatelessWidget {
             builder: (context, candidate, rejected) {
               final hot = candidate.isNotEmpty;
               return Container(
-                width: 72,
+                width: 56,
                 margin: const EdgeInsets.only(left: Spacing.xs),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
@@ -1009,18 +1083,19 @@ class _BenchBar extends StatelessWidget {
               );
             },
           ),
+          IconButton(
+            tooltip: "Ajouter un joueur",
+            onPressed: onAddPlayer,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.person_add),
+          ),
           Expanded(
             child: players.isEmpty
                 ? Center(
-                    child: onAddPlayers == null
-                        ? Text(
-                            "Banc vide",
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          )
-                        : TextButton(
-                            onPressed: onAddPlayers,
-                            child: const Text("Ajouter des joueurs"),
-                          ),
+                    child: Text(
+                      "Banc vide",
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
                   )
                 : ListView.separated(
                     scrollDirection: Axis.horizontal,
@@ -1033,6 +1108,10 @@ class _BenchBar extends StatelessWidget {
                       return _BenchChip(
                         player: player,
                         enabled: enabled && !player.sentOff,
+                        onTap: onTapPlayer == null
+                            ? null
+                            : () => onTapPlayer!(player.id),
+                        onDragChanged: onDragChanged,
                         onDrop: (draggedId) =>
                             onDropOnPlayer(draggedId, player.id),
                       );
@@ -1050,11 +1129,15 @@ class _BenchChip extends StatelessWidget {
     required this.player,
     required this.enabled,
     required this.onDrop,
+    required this.onTap,
+    required this.onDragChanged,
   });
 
   final PitchPlayer player;
   final bool enabled;
   final ValueChanged<String> onDrop;
+  final VoidCallback? onTap;
+  final ValueChanged<bool>? onDragChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1063,20 +1146,23 @@ class _BenchChip extends StatelessWidget {
           enabled && details.data != player.id,
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
-        return LongPressDraggable<String>(
+        return Draggable<String>(
           data: player.id,
-          delay: const Duration(milliseconds: 120),
-          hapticFeedbackOnStart: true,
           maxSimultaneousDrags: enabled ? 1 : 0,
           dragAnchorStrategy: pointerDragAnchorStrategy,
+          onDragStarted: () => onDragChanged?.call(true),
+          onDragEnd: (_) => onDragChanged?.call(false),
           feedback: _BenchLabel(player: player, lifting: true),
           childWhenDragging: Opacity(
             opacity: 0.3,
             child: _BenchLabel(player: player),
           ),
-          child: _BenchLabel(
-            player: player,
-            highlighted: candidate.isNotEmpty,
+          child: GestureDetector(
+            onTap: onTap,
+            child: _BenchLabel(
+              player: player,
+              highlighted: candidate.isNotEmpty,
+            ),
           ),
         );
       },
@@ -1103,9 +1189,11 @@ class _BenchLabel extends StatelessWidget {
       color: Colors.transparent,
       child: Container(
         constraints: const BoxConstraints(minWidth: 72, maxWidth: 120),
-        margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
+        margin: const EdgeInsets.symmetric(vertical: Spacing.xs3),
         padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.xs, vertical: Spacing.xs2),
+          horizontal: Spacing.xs,
+          vertical: Spacing.xs3,
+        ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: highlighted
@@ -1128,23 +1216,37 @@ class _BenchLabel extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            PlayerPhoto(photoUrl: player.photoUrl, size: 28),
-            const SizedBox(height: 2),
+            PlayerPhoto(photoUrl: player.photoUrl, size: 22),
             Text(
               shortPitchName(name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                fontSize: 12,
+                fontSize: 11,
+                height: 1.1,
                 color: highlighted ? Colors.white : null,
               ),
             ),
+            if (player.goals > 0 || player.assists > 0)
+              Text(
+                "${player.goals} but${player.goals > 1 ? "s" : ""} · ${player.assists} passe${player.assists > 1 ? "s" : ""}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.1,
+                  color: highlighted ? Colors.white : null,
+                ),
+              ),
             if (sentOff)
               Text(
                 "Expulsé",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: 9,
+                  height: 1.1,
                   color: highlighted ? Colors.white : const Color(0xFFC62828),
                   fontWeight: FontWeight.w700,
                 ),
@@ -1156,86 +1258,32 @@ class _BenchLabel extends StatelessWidget {
   }
 }
 
-class _HistoryPanel extends StatelessWidget {
-  const _HistoryPanel({
-    required this.rows,
-    required this.enabled,
-    required this.onUndo,
-    required this.onUndoLatest,
+class _PitchOrientationButton extends StatelessWidget {
+  const _PitchOrientationButton({
+    required this.sideways,
+    required this.onPressed,
   });
 
-  final List<HistoryRow> rows;
-  final bool enabled;
-  final ValueChanged<HistoryRow> onUndo;
-  final VoidCallback? onUndoLatest;
+  final bool sideways;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      flex: 3,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.xs2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    "Historique",
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: enabled ? onUndoLatest : null,
-                  icon: const Icon(Icons.undo),
-                  label: const Text("Annuler"),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: rows.isEmpty
-                ? Center(
-                    child: Text(
-                      "Aucune action",
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: rows.length,
-                    separatorBuilder: (_, __) => Container(
-                      height: 1,
-                      color: Colors.black.withAlpha(10),
-                    ),
-                    itemBuilder: (context, index) {
-                      final row = rows[index];
-                      return ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        title: Text(row.title),
-                        subtitle:
-                            row.subtitle.isEmpty ? null : Text(row.subtitle),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (row.minute != null)
-                              Text(
-                                "${row.minute}'",
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            IconButton(
-                              tooltip: "Annuler",
-                              onPressed: enabled ? () => onUndo(row) : null,
-                              icon: const Icon(Icons.undo),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+    return Material(
+      color: const Color(0xAA000000),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        tooltip: sideways ? "Terrain vertical" : "Terrain horizontal",
+        onPressed: onPressed,
+        icon: Icon(
+          sideways ? Icons.stay_current_portrait : Icons.stay_current_landscape,
+          size: 18,
+        ),
+        color: Colors.white,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.all(6),
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       ),
     );
   }

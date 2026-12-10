@@ -4,7 +4,6 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_goal.dart";
 import "package:footrack_front/components/alert_substitute.dart";
-import "package:footrack_front/components/ft_grid_tile.dart";
 import "package:footrack_front/components/match_elapsed_clock.dart";
 import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
@@ -33,7 +32,9 @@ class MatchScreen extends ConsumerStatefulWidget {
 class _MatchScreenState extends ConsumerState<MatchScreen>
     with SingleTickerProviderStateMixin {
   final MatchClockController _clock = MatchClockController();
+  final LiveUndoHandle _undo = LiveUndoHandle();
   late final TabController _tabs;
+  int _playerDrags = 0;
 
   @override
   void initState() {
@@ -47,6 +48,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     _tabs.dispose();
     _clock.dispose();
     super.dispose();
+    _undo.dispose();
+  }
+
+  void _onPlayerDragChanged(bool dragging) {
+    setState(() {
+      _playerDrags += dragging ? 1 : -1;
+      if (_playerDrags < 0) _playerDrags = 0;
+    });
   }
 
   void _addGoal() {
@@ -72,6 +81,68 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     );
   }
 
+  Future<void> _openEvents(Match match) async {
+    final choice = await showDialog<_MatchEventChoice>(
+      context: context,
+      builder: (context) {
+        return SimpleDialog(
+          title: const Text("Événements"),
+          children: [
+            _eventOption(
+              context,
+              icon: Icons.sports_soccer,
+              color: Colors.green,
+              label: "But",
+              choice: _MatchEventChoice.goal,
+            ),
+            _eventOption(
+              context,
+              icon: Icons.swap_horiz,
+              color: Colors.green,
+              label: "Changement",
+              choice: _MatchEventChoice.substitution,
+            ),
+            _eventOption(
+              context,
+              icon: Icons.sports_soccer,
+              color: Colors.red,
+              label: "But adverse",
+              choice: _MatchEventChoice.opponentGoal,
+            ),
+            if (match.getScoreOpponent() > 0)
+              _eventOption(
+                context,
+                icon: Icons.remove_circle_outline,
+                color: Colors.red,
+                label: "Retirer un but adverse",
+                choice: _MatchEventChoice.removeOpponentGoal,
+              ),
+            _eventOption(
+              context,
+              icon: Icons.assignment,
+              color: Colors.blue,
+              label: "Feuille de match",
+              choice: _MatchEventChoice.sheet,
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case _MatchEventChoice.goal:
+        _addGoal();
+      case _MatchEventChoice.substitution:
+        _addSubstitute();
+      case _MatchEventChoice.opponentGoal:
+        _updateOpponentGoal(match.getScoreOpponent() + 1);
+      case _MatchEventChoice.removeOpponentGoal:
+        _updateOpponentGoal(max(0, match.getScoreOpponent() - 1));
+      case _MatchEventChoice.sheet:
+        _openSquad();
+    }
+  }
+
   void _updateOpponentGoal(int? opponentGoal) {
     ref.watch(dbProvider).updateOpponentGoal(
           ref.read(clubChoseProvider)?.id,
@@ -93,10 +164,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     if (next == null) return;
 
     final current = match.getStatus();
-    final stored = current == MatchStatusEnum.none &&
-            next == MatchStatusEnum.playingSecond
-        ? secondHalfElapsed(match.getHalfTime())
-        : Duration(seconds: match.getTime() ?? 0);
+    final stored =
+        current == MatchStatusEnum.none && next == MatchStatusEnum.playingSecond
+            ? secondHalfElapsed(match.getHalfTime())
+            : Duration(seconds: match.getTime() ?? 0);
     _clock.sync(next, stored);
 
     final seconds = _clock.current.inSeconds;
@@ -268,61 +339,53 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                   ),
                   TabBar(
                     controller: _tabs,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
                     tabs: const [
                       Tab(text: "Match"),
-                      Tab(text: "Composition / live"),
+                      Tab(text: "Historique"),
                     ],
                   ),
                   Expanded(
                     child: TabBarView(
                       controller: _tabs,
-                      physics: const NeverScrollableScrollPhysics(),
+                      physics: _playerDrags > 0
+                          ? const NeverScrollableScrollPhysics()
+                          : const PageScrollPhysics(),
                       children: [
-                        Column(
-                          children: [
-                            Expanded(
-                              child: EventsListPage(
-                                events: <PlayerEvent>[...goals, ...substitutes]
-                                  ..sort(
-                                    (a, b) => b.createdAt.compare(
-                                      a.createdAt,
-                                      nullIsFirst: true,
-                                    ),
-                                  )
-                                  ..sort(
-                                    (a, b) => b.getTime().compare(
-                                      a.getTime(),
-                                      nullIsFirst: true,
-                                    ),
-                                  ),
-                                onEventLongPress: _editEvent,
-                              ),
-                            ),
-                            MatchDashboard(
-                              match: match,
-                              onGoalClicked: _addGoal,
-                              onSubstituteClicked: _addSubstitute,
-                              onSquadClicked: _openSquad,
-                              onOpponentGoalClicked: () {
-                                _updateOpponentGoal(
-                                  match.getScoreOpponent() + 1,
-                                );
-                              },
-                              onOpponentGoalLongPress: () {
-                                _updateOpponentGoal(
-                                  max(0, match.getScoreOpponent() - 1),
-                                );
-                              },
-                              onStartClicked: () => _startOrPauseMatch(match),
-                              onStopClicked: () => _halfTimeOrStopMatch(match),
-                            ),
-                          ],
+                        LiveLineupTab(
+                          match: match,
+                          undoHandle: _undo,
+                          onPlayerDragChanged: _onPlayerDragChanged,
                         ),
-                        LiveLineupTab(match: match),
+                        EventsListPage(
+                          events: <PlayerEvent>[
+                            ...goals,
+                            ...substitutes,
+                            ...match.getCards(ref),
+                            ...match.getFouls(ref),
+                          ]
+                            ..sort(
+                              (a, b) => b.createdAt.compare(
+                                a.createdAt,
+                                nullIsFirst: true,
+                              ),
+                            )
+                            ..sort(
+                              (a, b) => b.getTime().compare(
+                                    a.getTime(),
+                                    nullIsFirst: true,
+                                  ),
+                            ),
+                          onEventLongPress: _editEvent,
+                        ),
                       ],
                     ),
+                  ),
+                  _MatchBar(
+                    match: match,
+                    undoHandle: _undo,
+                    onStart: () => _startOrPauseMatch(match),
+                    onStop: () => _halfTimeOrStopMatch(match),
+                    onEvents: () => _openEvents(match),
                   ),
                 ],
               ),
@@ -437,6 +500,39 @@ class EventsListPage extends ConsumerWidget {
   }
 }
 
+enum _MatchEventChoice {
+  goal,
+  substitution,
+  opponentGoal,
+  removeOpponentGoal,
+  sheet,
+}
+
+SimpleDialogOption _eventOption(
+  BuildContext context, {
+  required IconData icon,
+  required Color color,
+  required String label,
+  required _MatchEventChoice choice,
+}) {
+  return SimpleDialogOption(
+    onPressed: () => Navigator.pop(context, choice),
+    child: Row(
+      children: [
+        Icon(icon, color: color),
+        const SizedBox(width: Spacing.xs),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 String _startOrPauseTitle(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
@@ -452,75 +548,124 @@ String _startOrPauseTitle(MatchStatusEnum status) {
   }
 }
 
-class MatchDashboard extends StatelessWidget {
-  const MatchDashboard({
-    super.key,
+String _stopTitle(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.none:
+      return "Mi-temps";
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.playingSecond:
+    case MatchStatusEnum.pausedSecond:
+    case MatchStatusEnum.finished:
+      return "Fin du match";
+  }
+}
+
+class _MatchBar extends StatelessWidget {
+  const _MatchBar({
     required this.match,
-    this.onGoalClicked,
-    this.onSubstituteClicked,
-    this.onSquadClicked,
-    this.onStartClicked,
-    this.onStopClicked,
-    this.onOpponentGoalClicked,
-    this.onOpponentGoalLongPress,
+    required this.undoHandle,
+    required this.onStart,
+    required this.onStop,
+    required this.onEvents,
   });
 
   final Match match;
-  final Function()? onGoalClicked;
-  final Function()? onSubstituteClicked;
-  final Function()? onSquadClicked;
-  final Function()? onStartClicked;
-  final Function()? onStopClicked;
-  final Function()? onOpponentGoalClicked;
-  final Function()? onOpponentGoalLongPress;
+  final LiveUndoHandle undoHandle;
+  final VoidCallback onStart;
+  final VoidCallback onStop;
+  final VoidCallback onEvents;
 
   @override
   Widget build(BuildContext context) {
     final status = match.getStatus();
-    return GridView.count(
-      shrinkWrap: true,
-      crossAxisCount: 4,
-      children: [
-        FTGridTile(
-          icon: Icons.sports_soccer,
-          title: "But",
-          onTap: onGoalClicked,
-          color: Colors.green,
+    return Material(
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: undoHandle.canUndo,
+            builder: (context, canUndo, _) {
+              return Row(
+                children: [
+                  _BarButton(
+                    icon: status.runsClock ? Icons.pause : Icons.play_arrow,
+                    label: _startOrPauseTitle(status),
+                    onPressed: statusAfterStartOrPause(status) == null
+                        ? null
+                        : onStart,
+                  ),
+                  _BarButton(
+                    icon: status == MatchStatusEnum.none
+                        ? Icons.timelapse
+                        : Icons.stop,
+                    label: _stopTitle(status),
+                    onPressed: statusAfterHalfTimeOrStop(status) == null
+                        ? null
+                        : onStop,
+                  ),
+                  _BarButton(
+                    icon: Icons.list_alt,
+                    label: "Événements",
+                    onPressed: onEvents,
+                  ),
+                  _BarButton(
+                    icon: Icons.undo,
+                    label: "Annuler dernière action",
+                    onPressed: canUndo ? () => undoHandle.undo?.call() : null,
+                  ),
+                ],
+              );
+            },
+          ),
         ),
-        FTGridTile(
-          icon: Icons.person_add,
-          title: "Changements",
-          onTap: onSubstituteClicked,
-          color: Colors.green,
+      ),
+    );
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final color = enabled
+        ? Theme.of(context).colorScheme.onSurface
+        : Theme.of(context).disabledColor;
+    return Expanded(
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: color,
+                    ),
+              ),
+            ],
+          ),
         ),
-        FTGridTile(
-          icon: Icons.groups,
-          title: "Tactique",
-          onTap: onSquadClicked,
-          color: Colors.blue,
-        ),
-        FTGridTile(
-          icon: Icons.sports_soccer,
-          title: "But adverse",
-          onTap: onOpponentGoalClicked,
-          color: Colors.red,
-          onLongPress: onOpponentGoalLongPress,
-        ),
-        FTGridTile(
-          icon: status.runsClock ? Icons.pause : Icons.play_arrow,
-          title: _startOrPauseTitle(status),
-          onTap: onStartClicked,
-          enabled: statusAfterStartOrPause(status) != null,
-        ),
-        FTGridTile(
-          icon: status == MatchStatusEnum.none
-              ? Icons.looks_two_rounded
-              : Icons.stop,
-          title: status == MatchStatusEnum.none ? "Mi-temps" : "Fin du match",
-          onTap: onStopClicked,
-          enabled: statusAfterHalfTimeOrStop(status) != null,
-        ),
-      ],
+      ),
     );
   }
 }

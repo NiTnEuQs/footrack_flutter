@@ -10,7 +10,8 @@ class PitchPlayer {
     required this.goalkeeper,
     this.photoUrl,
     this.cards = const [],
-    this.fouls = 0,
+    this.goals = 0,
+    this.assists = 0,
     this.sentOff = false,
   });
 
@@ -19,7 +20,8 @@ class PitchPlayer {
   final bool goalkeeper;
   final String? photoUrl;
   final List<CardColor> cards;
-  final int fouls;
+  final int goals;
+  final int assists;
   final bool sentOff;
 }
 
@@ -39,6 +41,7 @@ class PitchBoard extends StatelessWidget {
     required this.onDropOnPlayer,
     required this.onDropOnSlot,
     this.highlightedPlayerId,
+    this.onDragChanged,
   });
 
   final List<PitchSlot> slots;
@@ -47,6 +50,7 @@ class PitchBoard extends StatelessWidget {
   final void Function(String draggedId, String targetId) onDropOnPlayer;
   final void Function(String draggedId, int slotIndex) onDropOnSlot;
   final String? highlightedPlayerId;
+  final ValueChanged<bool>? onDragChanged;
 
   static const double chipWidth = 72;
   static const double chipHeight = 84;
@@ -99,6 +103,7 @@ class PitchBoard extends StatelessWidget {
               highlighted: player.id == highlightedPlayerId,
               onTap: () => onTapPlayer(player.id),
               onDrop: (draggedId) => onDropOnPlayer(draggedId, player.id),
+              onDragChanged: onDragChanged,
             ),
     );
   }
@@ -110,12 +115,14 @@ class _FieldPlayer extends StatelessWidget {
     required this.highlighted,
     required this.onTap,
     required this.onDrop,
+    required this.onDragChanged,
   });
 
   final PitchPlayer player;
   final bool highlighted;
   final VoidCallback onTap;
   final ValueChanged<String> onDrop;
+  final ValueChanged<bool>? onDragChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +134,8 @@ class _FieldPlayer extends StatelessWidget {
           data: player.id,
           dragAnchorStrategy: pointerDragAnchorStrategy,
           maxSimultaneousDrags: player.sentOff ? 0 : 1,
+          onDragStarted: () => onDragChanged?.call(true),
+          onDragEnd: (_) => onDragChanged?.call(false),
           feedback: _PlayerDisc(
             player: player,
             highlighted: highlighted,
@@ -248,11 +257,27 @@ class _PlayerDisc extends StatelessWidget {
                   top: -2,
                   child: _CardMarks(colors: player.cards),
                 ),
-              if (player.fouls > 0)
+              if (player.goals > 0)
                 Positioned(
                   left: -4,
                   bottom: -2,
-                  child: _FoulBadge(count: player.fouls),
+                  child: _CountBadge(
+                    countKey: "goals-${player.goals}",
+                    count: player.goals,
+                    semantics: "buts ${player.goals}",
+                    color: const Color(0xFF2E7D32),
+                  ),
+                ),
+              if (player.assists > 0)
+                Positioned(
+                  left: player.goals > 0 ? 12 : -4,
+                  bottom: -2,
+                  child: _CountBadge(
+                    countKey: "assists-${player.assists}",
+                    count: player.assists,
+                    semantics: "passes ${player.assists}",
+                    color: const Color(0xFF1565C0),
+                  ),
                 ),
             ],
           ),
@@ -319,22 +344,30 @@ Color _cardPaint(CardColor color) {
   }
 }
 
-class _FoulBadge extends StatelessWidget {
-  const _FoulBadge({required this.count});
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({
+    required this.countKey,
+    required this.count,
+    required this.semantics,
+    required this.color,
+  });
 
+  final String countKey;
   final int count;
+  final String semantics;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: "fautes $count",
+      label: semantics,
       child: Container(
-        key: ValueKey("fouls-$count"),
+        key: ValueKey(countKey),
         width: 16,
         height: 16,
         alignment: Alignment.center,
-        decoration: const BoxDecoration(
-          color: Color(0xFF263238),
+        decoration: BoxDecoration(
+          color: color,
           shape: BoxShape.circle,
         ),
         child: Text(

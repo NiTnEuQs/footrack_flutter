@@ -22,12 +22,17 @@ class CardAction extends PlayerAction {
   final CardColor color;
 }
 
+class RemoveFromSheetAction extends PlayerAction {
+  const RemoveFromSheetAction();
+}
+
 /// One tap on a player opens this. The next tap records the action.
 Future<PlayerAction?> showPlayerActions(
   BuildContext context, {
   required String name,
   required String? photoUrl,
   required PitchFormat format,
+  bool allowRemove = false,
 }) {
   return showDialog<PlayerAction>(
     context: context,
@@ -36,6 +41,7 @@ Future<PlayerAction?> showPlayerActions(
         name: name,
         photoUrl: photoUrl,
         format: format,
+        allowRemove: allowRemove,
       );
     },
   );
@@ -46,11 +52,13 @@ class _PlayerActionDialog extends StatelessWidget {
     required this.name,
     required this.photoUrl,
     required this.format,
+    required this.allowRemove,
   });
 
   final String name;
   final String? photoUrl;
   final PitchFormat format;
+  final bool allowRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -87,23 +95,30 @@ class _PlayerActionDialog extends StatelessWidget {
           const SizedBox(height: Spacing.xs2),
           Row(
             children: [
-              for (final color in colors)
+              for (var index = 0; index < colors.length; index++) ...[
+                if (index > 0) const SizedBox(width: Spacing.xs3),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: Spacing.xs2),
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _actionColor(color),
-                        foregroundColor: color == CardColor.yellow
-                            ? const Color(0xFF1B1B1B)
-                            : Colors.white,
-                      ),
-                      onPressed: () =>
-                          Navigator.pop(context, CardAction(color)),
-                      child: Text(color.label),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _actionColor(colors[index]),
+                      foregroundColor: colors[index] == CardColor.yellow
+                          ? const Color(0xFF1B1B1B)
+                          : Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      minimumSize: const Size(0, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () =>
+                        Navigator.pop(context, CardAction(colors[index])),
+                    child: Text(
+                      colors[index].label,
+                      maxLines: 1,
+                      softWrap: false,
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: Spacing.xs),
@@ -115,6 +130,21 @@ class _PlayerActionDialog extends StatelessWidget {
               label: const Text("Faute"),
             ),
           ),
+          if (allowRemove) ...[
+            const SizedBox(height: Spacing.xs2),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () =>
+                    Navigator.pop(context, const RemoveFromSheetAction()),
+                child: const Text(
+                  "Retirer de la feuille",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
