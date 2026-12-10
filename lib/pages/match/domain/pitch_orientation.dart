@@ -46,6 +46,41 @@ bool pitchOrientationIsSideways(PitchOrientation orientation) {
   }
 }
 
+/// Where the opponent-goal button sits, in pixels, top-left of the pitch.
+class PitchBox {
+  const PitchBox(this.left, this.top, this.width, this.height);
+
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+}
+
+/// A horizontal label in the goal mouth, beside the goalkeeper.
+///
+/// The anchor is in portrait space (our goal at the bottom), then mapped with
+/// [orientPitchPoint], then pulled back inside the pitch. The box itself is
+/// never rotated, so the label stays readable.
+PitchBox opponentGoalButtonBox({
+  required double pitchWidth,
+  required double pitchHeight,
+  required PitchOrientation orientation,
+  double buttonWidth = 112,
+  double buttonHeight = 32,
+  double margin = 6,
+}) {
+  final point = orientPitchPoint(0.80, 0.93, orientation);
+  var left = point.x * pitchWidth - buttonWidth / 2;
+  var top = point.y * pitchHeight - buttonHeight / 2;
+  final maxLeft = pitchWidth - buttonWidth - margin;
+  final maxTop = pitchHeight - buttonHeight - margin;
+  if (left < margin) left = margin;
+  if (maxLeft >= margin && left > maxLeft) left = maxLeft;
+  if (top < margin) top = margin;
+  if (maxTop >= margin && top > maxTop) top = maxTop;
+  return PitchBox(left, top, buttonWidth, buttonHeight);
+}
+
 /// Maps a portrait mark (y grows toward our goal) into [orientation].
 ///
 /// Horizontal puts our goal on the left. Horizontal inverted puts it on the

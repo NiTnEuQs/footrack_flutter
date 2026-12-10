@@ -20,6 +20,8 @@ class LiveChange {
     this.playerInPath,
     this.playerOutPath,
     this.substituteMinute,
+    this.playerInBenchSince,
+    this.playerInBenchSinceKnown = false,
     this.deleteSubstituteId,
     this.createCard = false,
     this.cardPlayerPath,
@@ -49,6 +51,7 @@ class LiveChange {
     this.patchOpponentGoalMinute,
     this.opponentScore,
     this.benchSinceSeconds,
+    this.benchSince = const {},
     this.benchSinceOnly = const {},
   });
 
@@ -77,6 +80,11 @@ class LiveChange {
   final String? playerInPath;
   final String? playerOutPath;
   final int? substituteMinute;
+
+  /// Bench stamp of the player coming on, restored if the substitution is undone.
+  final int? playerInBenchSince;
+  final bool playerInBenchSinceKnown;
+
   final String? deleteSubstituteId;
 
   final bool createCard;
@@ -114,6 +122,10 @@ class LiveChange {
   /// Elapsed match seconds stamped on every player this change sends to the bench.
   final int? benchSinceSeconds;
 
+  /// Squad-document id to a bench stamp. Null deletes the field.
+  /// Only these players are touched; everyone else keeps their stamp.
+  final Map<String, int?> benchSince;
+
   /// Squad-document id to a new bench-stint start, without moving the slot.
   final Map<String, int?> benchSinceOnly;
 
@@ -136,6 +148,8 @@ class LiveChange {
       playerInPath: playerInPath,
       playerOutPath: playerOutPath,
       substituteMinute: substituteMinute,
+      playerInBenchSince: playerInBenchSince,
+      playerInBenchSinceKnown: playerInBenchSinceKnown,
       deleteSubstituteId: deleteSubstituteId,
       createCard: createCard,
       cardPlayerPath: cardPlayerPath,
@@ -165,6 +179,7 @@ class LiveChange {
       patchOpponentGoalMinute: patchOpponentGoalMinute,
       opponentScore: opponentScore,
       benchSinceSeconds: seconds,
+      benchSince: benchSince,
       benchSinceOnly: benchSinceOnly,
     );
   }

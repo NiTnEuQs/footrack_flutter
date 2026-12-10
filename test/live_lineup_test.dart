@@ -743,4 +743,63 @@ void main() {
     expect(rows.first.minute, 18);
     expect(rows.first.opponentGoalId, "o1");
   });
+
+  test("undo restores bench time only for the players who moved", () {
+    const squadIds = {"a": "sa", "b": "sb", "c": "sc"};
+    const before = {"a": 0};
+    const after = {"b": 0};
+    final sub = benchSinceWrites(
+      squadIdByPlayerPath: squadIds,
+      moves: movesForSlotChange(before, after),
+      elapsedSeconds: 600,
+    );
+
+    expect(sub["sa"], 600);
+    expect(sub["sb"], isNull);
+    expect(sub.containsKey("sc"), isFalse);
+
+    final undone = benchSinceWrites(
+      squadIdByPlayerPath: squadIds,
+      moves: movesForSlotChange(after, before),
+      elapsedSeconds: 700,
+      restoreWhenBenched: const {"b": 120},
+    );
+    expect(undone["sb"], 120);
+    expect(undone["sa"], isNull);
+    expect(undone.containsKey("sc"), isFalse);
+  });
+
+  test("a half lasts 25 minutes in futsal and 45 on grass", () {
+    expect(PitchFormat.futsal.halfLengthMinutes, 25);
+    expect(PitchFormat.grass.halfLengthMinutes, 45);
+  });
+
+  test("the opponent goal button stays inside the pitch in every view", () {
+    const width = 320.0;
+    const height = 480.0;
+    for (final orientation in PitchOrientation.values) {
+      final box = opponentGoalButtonBox(
+        pitchWidth: width,
+        pitchHeight: height,
+        orientation: orientation,
+      );
+      expect(box.width, greaterThan(box.height));
+      expect(box.left, greaterThanOrEqualTo(0));
+      expect(box.top, greaterThanOrEqualTo(0));
+      expect(box.left + box.width, lessThanOrEqualTo(width));
+      expect(box.top + box.height, lessThanOrEqualTo(height));
+    }
+
+    final inverted = opponentGoalButtonBox(
+      pitchWidth: width,
+      pitchHeight: height,
+      orientation: PitchOrientation.verticalInverted,
+    );
+    final keeper =
+        orientPitchPoint(0.5, 0.88, PitchOrientation.verticalInverted);
+    expect(
+      inverted.top + inverted.height / 2,
+      lessThan(keeper.y * height),
+    );
+  });
 }

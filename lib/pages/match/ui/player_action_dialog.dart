@@ -121,6 +121,15 @@ class _PlayerActionDialog extends StatelessWidget {
               label: const Text("Faute"),
             ),
           ),
+          const SizedBox(height: Spacing.s),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => Navigator.pop(context, const GoalAction()),
+              icon: const Icon(Icons.sports_soccer),
+              label: const Text("But"),
+            ),
+          ),
           if (allowRemove) ...[
             const SizedBox(height: Spacing.xs2),
             SizedBox(
@@ -136,15 +145,6 @@ class _PlayerActionDialog extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: Spacing.s),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => Navigator.pop(context, const GoalAction()),
-              icon: const Icon(Icons.sports_soccer),
-              label: const Text("But"),
-            ),
-          ),
         ],
       ),
     );

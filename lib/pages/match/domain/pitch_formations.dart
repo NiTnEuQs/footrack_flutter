@@ -23,6 +23,16 @@ extension PitchFormatDetails on PitchFormat {
     }
   }
 
+  /// Length of one half. The second half clock starts at this minute.
+  int get halfLengthMinutes {
+    switch (this) {
+      case PitchFormat.futsal:
+        return 25;
+      case PitchFormat.grass:
+        return 45;
+    }
+  }
+
   String get label {
     switch (this) {
       case PitchFormat.futsal:

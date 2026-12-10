@@ -80,23 +80,19 @@ bool matchIsUnderway(MatchStatusEnum status) {
 
 /// Seconds written when the clock status changes.
 ///
-/// Skipping to the second half before kickoff lands on [halfTimeMinutes].
-/// Calling half time during the first half keeps [liveSeconds].
+/// Starting the second half lands on [halfTimeMinutes] (25 in futsal, 45 on
+/// grass), whether the first half was played or skipped.
 int storedSecondsForClockChange({
   required MatchStatusEnum current,
   required MatchStatusEnum next,
   required int storedSeconds,
-  required int liveSeconds,
   required int halfTimeMinutes,
 }) {
-  if (current == MatchStatusEnum.none &&
-      next == MatchStatusEnum.playingSecond) {
-    return secondHalfElapsed(halfTimeMinutes).inSeconds;
-  }
-  final halfTimeFromFirst = (current == MatchStatusEnum.playingFirst ||
-          current == MatchStatusEnum.pausedFirst) &&
-      next == MatchStatusEnum.playingSecond;
-  if (halfTimeFromFirst) return liveSeconds < 0 ? 0 : liveSeconds;
+  final startsSecondHalf = next == MatchStatusEnum.playingSecond &&
+      (current == MatchStatusEnum.none ||
+          current == MatchStatusEnum.playingFirst ||
+          current == MatchStatusEnum.pausedFirst);
+  if (startsSecondHalf) return secondHalfElapsed(halfTimeMinutes).inSeconds;
   return storedSeconds < 0 ? 0 : storedSeconds;
 }
 

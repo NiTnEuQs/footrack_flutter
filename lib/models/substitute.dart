@@ -16,7 +16,30 @@ class Substitute extends PlayerEvent<Substitute> {
     super.values,
     super.collectionRef,
     super.ref,
-  });
+  }) {
+    _loadBenchStamp();
+  }
+
+  /// Bench stamp of the player who came on, captured so an undo can restore it.
+  int? playerInBenchSince;
+
+  /// False on substitutions written before the stamp was stored.
+  bool playerInBenchSinceKnown = false;
+
+  void _loadBenchStamp() {
+    final documentSnapshot = snapshot;
+    final Map<String, dynamic>? data =
+        documentSnapshot != null && documentSnapshot.exists
+            ? documentSnapshot.data()
+            : values;
+    playerInBenchSinceKnown = data?["playerInBenchSinceKnown"] == true;
+    final raw = data?["playerInBenchSince"];
+    if (raw is int) {
+      playerInBenchSince = raw;
+    } else if (raw is num) {
+      playerInBenchSince = raw.toInt();
+    }
+  }
 
   @Field()
   int? time;

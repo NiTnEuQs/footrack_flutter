@@ -19,6 +19,7 @@ import "package:footrack_front/models/extensions/match_extension.dart";
 import "package:footrack_front/models/extensions/match_foul_extension.dart";
 import "package:footrack_front/models/extensions/opponent_extension.dart";
 import "package:footrack_front/models/extensions/player_extension.dart";
+import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/extensions/squad_player_extension.dart";
 import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
@@ -29,6 +30,7 @@ import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/ui/live_lineup_tab.dart";
 import "package:footrack_front/pages/match/ui/minute_editor_dialog.dart";
 import "package:footrack_front/pages/squad/ui/squad_screen.dart";
@@ -213,8 +215,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
         current: current,
         next: next,
         storedSeconds: match.getTime() ?? 0,
-        liveSeconds: _liveElapsed(match).inSeconds,
-        halfTimeMinutes: match.getHalfTime(),
+        halfTimeMinutes:
+            ref.read(seasonChoseProvider).getPitchFormat().halfLengthMinutes,
       ),
     );
     _clock.sync(next, stored);
@@ -409,18 +411,6 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       if (!mounted) return;
       setState(() => _compactOverride = !next);
     }
-  }
-
-  Duration _liveElapsed(Match match) {
-    final status = match.getStatus();
-    final stored = Duration(seconds: match.getTime() ?? 0);
-    if (!status.runsClock) return stored;
-    if (_clock.isRunning && _clock.status == status) return _clock.current;
-    final anchor = match.clockAnchor;
-    if (anchor == null) return stored;
-    final delta = DateTime.now().difference(anchor);
-    if (delta.isNegative) return stored;
-    return stored + delta;
   }
 
   int? _eventMinute(Match match) {

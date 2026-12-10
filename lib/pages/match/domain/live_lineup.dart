@@ -148,6 +148,35 @@ List<PlayerMove> movesForSlotChange(
   return moves;
 }
 
+/// Bench clock writes for the players who actually moved.
+///
+/// A player who stays on the bench is absent, so their stamp is left alone.
+/// Moving onto the pitch deletes the stamp (`null`). Moving onto the bench
+/// starts a new stint at [elapsedSeconds], unless [restoreWhenBenched] has
+/// that player: the stored value (null means "since kickoff") is put back.
+Map<String, int?> benchSinceWrites({
+  required Map<String, String> squadIdByPlayerPath,
+  required List<PlayerMove> moves,
+  required int elapsedSeconds,
+  Map<String, int?> restoreWhenBenched = const {},
+}) {
+  final writes = <String, int?>{};
+  for (final move in moves) {
+    final squadId = squadIdByPlayerPath[move.playerId];
+    if (squadId == null) continue;
+    if (move.toSlot != null) {
+      writes[squadId] = null;
+      continue;
+    }
+    if (restoreWhenBenched.containsKey(move.playerId)) {
+      writes[squadId] = restoreWhenBenched[move.playerId];
+      continue;
+    }
+    writes[squadId] = elapsedSeconds < 0 ? 0 : elapsedSeconds;
+  }
+  return writes;
+}
+
 /// Desired slot of every squad player. A null value clears the field (bench).
 ///
 /// The whole sheet is written so a follow-up undo still lands if the previous

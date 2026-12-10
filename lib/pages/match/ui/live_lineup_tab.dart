@@ -381,40 +381,41 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     required PitchOrientation orientation,
     required bool enabled,
   }) {
-    final keeper = marks.where((slot) => slot.goalkeeper).firstOrNull;
-    if (keeper == null) return const SizedBox.shrink();
-    final width = constraints.maxWidth;
-    final height = constraints.maxHeight;
-    final point = orientPitchPoint(keeper.x, keeper.y, orientation);
-    const buttonWidth = 116.0;
-    const buttonHeight = 28.0;
-    final centerX = point.x * width;
-    final chipBottom = point.y * height + PitchBoard.chipHeight / 2;
-    var top = chipBottom + 4;
-    if (top + buttonHeight > height) top = height - buttonHeight;
-    if (top < 0) top = 0;
-    var left = centerX - buttonWidth / 2;
-    if (left < 0) left = 0;
-    if (left + buttonWidth > width) {
-      left = width > buttonWidth ? width - buttonWidth : 0;
-    }
+    if (!marks.any((slot) => slot.goalkeeper)) return const SizedBox.shrink();
+    final box = opponentGoalButtonBox(
+      pitchWidth: constraints.maxWidth,
+      pitchHeight: constraints.maxHeight,
+      orientation: orientation,
+    );
     return Positioned(
-      left: left,
-      top: top,
-      width: buttonWidth,
-      height: buttonHeight,
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFFC62828),
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: const Color(0xFFC62828).withAlpha(90),
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(buttonWidth, buttonHeight),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      child: Material(
+        color: enabled
+            ? const Color(0xFFC62828)
+            : const Color(0xFFC62828).withAlpha(90),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: enabled ? widget.onOpponentGoal : null,
+          borderRadius: BorderRadius.circular(8),
+          child: const Center(
+            child: Text(
+              "But adverse",
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                height: 1,
+              ),
+            ),
+          ),
         ),
-        onPressed: enabled ? widget.onOpponentGoal : null,
-        child: const Text("But adverse", maxLines: 1),
       ),
     );
   }
@@ -518,16 +519,74 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     return true;
   }
 
-  void _showSlots(Map<String, int> slots) {
+  Map<String, int> _benchOverrideBackup = {};
+
+  int? _benchStamp(String playerPath) {
+    if (_benchSinceOverride.containsKey(playerPath)) {
+      return _benchSinceOverride[playerPath];
+    }
+    for (final player in _squad(watch: false)) {
+      if (player.player?.path == playerPath) return player.benchSince;
+    }
+    return null;
+  }
+
+  Map<String, int?> _benchWrites(
+    _LineupSheet sheet,
+    Map<String, int> before,
+    Map<String, int> after, {
+    Map<String, int?> restoreWhenBenched = const {},
+  }) {
+    return benchSinceWrites(
+      squadIdByPlayerPath: sheet.squadIdByPlayerPath,
+      moves: movesForSlotChange(before, after),
+      elapsedSeconds: _elapsedSeconds(),
+      restoreWhenBenched: restoreWhenBenched,
+    );
+  }
+
+  void _previewSlots(
+    Map<String, int> before,
+    Map<String, int> after, {
+    Map<String, int?> restoreWhenBenched = const {},
+  }) {
+    _benchOverrideBackup = Map<String, int>.of(_benchSinceOverride);
+    final arrivals = <String, int?>{};
+    for (final move in movesForSlotChange(before, after)) {
+      if (move.toSlot != null) continue;
+      if (restoreWhenBenched.containsKey(move.playerId)) {
+        arrivals[move.playerId] = restoreWhenBenched[move.playerId];
+      } else {
+        arrivals[move.playerId] = _elapsedSeconds();
+      }
+    }
+    _showSlots(after, arrivals: arrivals);
+  }
+
+  void _revertPreview(Map<String, int> before) {
     if (!mounted) return;
-    final previous = _optimisticSlots ??
-        _sheetOf(_squad(watch: false), _format(watch: false)).slots;
-    final elapsed = _elapsedSeconds();
+    setState(() {
+      _optimisticSlots = Map<String, int>.of(before);
+      _benchSinceOverride
+        ..clear()
+        ..addAll(_benchOverrideBackup);
+    });
+  }
+
+  void _showSlots(
+    Map<String, int> slots, {
+    Map<String, int?> arrivals = const {},
+  }) {
+    if (!mounted) return;
     setState(() {
       _optimisticSlots = Map<String, int>.of(slots);
-      for (final id in previous.keys) {
-        if (!slots.containsKey(id)) _benchSinceOverride[id] = elapsed;
-      }
+      arrivals.forEach((id, since) {
+        if (since == null) {
+          _benchSinceOverride.remove(id);
+        } else {
+          _benchSinceOverride[id] = since;
+        }
+      });
       for (final id in slots.keys) {
         _benchSinceOverride.remove(id);
       }
@@ -615,11 +674,13 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
     final returned = next[card.playerId] != null;
     final squadId = sheet.squadIdByPlayerPath[card.playerId];
-    if (returned) _showSlots(next);
+    if (returned) _previewSlots(sheet.slots, next);
     final saved = await _run(
       () => _send(
         LiveChange(
           slots: returned ? _writes(sheet, next) : const {},
+          benchSince:
+              returned ? _benchWrites(sheet, sheet.slots, next) : const {},
           patchCardId: card.id,
           patchSinBinServed: true,
           benchSinceOnly:
@@ -629,7 +690,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
     _servingSinBins.remove(card.id);
     if (saved == null) {
-      if (returned) _showSlots(sheet.slots);
+      if (returned) _revertPreview(sheet.slots);
       return;
     }
     _servedSinBins.add(card.id);
@@ -1000,7 +1061,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       existingColors: existing,
     );
     if (decision.leavesPitch) {
-      _showSlots(decision.slots);
+      _previewSlots(sheet.slots, decision.slots);
       if (decision.sentOff) setState(() => _pendingSentOff.add(playerId));
     }
     final minute = _minute();
@@ -1010,6 +1071,9 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         LiveChange(
           slots:
               decision.leavesPitch ? _writes(sheet, decision.slots) : const {},
+          benchSince: decision.leavesPitch
+              ? _benchWrites(sheet, sheet.slots, decision.slots)
+              : const {},
           createCard: true,
           cardPlayerPath: playerId,
           cardColor: color.storageValue,
@@ -1023,7 +1087,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     );
     if (saved == null) {
       if (decision.leavesPitch) {
-        _showSlots(sheet.slots);
+        _revertPreview(sheet.slots);
         setState(() => _pendingSentOff.remove(playerId));
       }
       return;
@@ -1075,31 +1139,42 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
 
   Future<void> _commitSubstitution(SubstitutionPlan plan) async {
     final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
-    _showSlots(plan.slots);
+    final incomingBench = _benchStamp(plan.playerInId);
+    _previewSlots(sheet.slots, plan.slots);
     final saved = await _run(
       () => _send(
         LiveChange(
           slots: _writes(sheet, plan.slots),
+          benchSince: _benchWrites(sheet, sheet.slots, plan.slots),
           createSubstitute: true,
           playerInPath: plan.playerInId,
           playerOutPath: plan.playerOutId,
           substituteMinute: _minute(),
+          playerInBenchSinceKnown: true,
+          playerInBenchSince: incomingBench,
         ),
       ),
     );
-    if (saved == null) _showSlots(sheet.slots);
+    if (saved == null) _revertPreview(sheet.slots);
   }
 
   Future<void> _commitPlacement(PlacementPlan plan) async {
     final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
-    _showSlots(plan.slots);
+    final benchBefore = <String, int?>{
+      for (final move in plan.moves)
+        if (move.fromSlot == null) move.playerId: _benchStamp(move.playerId),
+    };
+    _previewSlots(sheet.slots, plan.slots);
     final saved = await _run(
       () => _send(
-        LiveChange(slots: _writes(sheet, plan.slots)),
+        LiveChange(
+          slots: _writes(sheet, plan.slots),
+          benchSince: _benchWrites(sheet, sheet.slots, plan.slots),
+        ),
       ),
     );
     if (saved == null) {
-      _showSlots(sheet.slots);
+      _revertPreview(sheet.slots);
       return;
     }
     if (plan.moves.isEmpty || !mounted) return;
@@ -1111,6 +1186,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           moves: plan.moves,
           sortMillis: now.millisecondsSinceEpoch,
           minute: _minute(),
+          benchSinceBefore: benchBefore,
         ),
       );
     });
@@ -1143,16 +1219,27 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         }
         final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
         final next = undoSubstitution(sheet.slots, playerInId, playerOutId);
-        _showSlots(next);
+        final sub = _subById(substituteId);
+        final restore = <String, int?>{};
+        if (sub != null && sub.playerInBenchSinceKnown) {
+          restore[playerInId] = sub.playerInBenchSince;
+        }
+        _previewSlots(sheet.slots, next, restoreWhenBenched: restore);
         final saved = await _run(
           () => _send(
             LiveChange(
               slots: _writes(sheet, next),
+              benchSince: _benchWrites(
+                sheet,
+                sheet.slots,
+                next,
+                restoreWhenBenched: restore,
+              ),
               deleteSubstituteId: substituteId,
             ),
           ),
         );
-        if (saved == null) _showSlots(sheet.slots);
+        if (saved == null) _revertPreview(sheet.slots);
       case HistoryKind.placement:
         final placementId = row.placementId;
         if (placementId == null) return;
@@ -1184,12 +1271,14 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       slotBefore: card.slotBefore,
     );
     final restore = card.sentOff || (card.sinBin && !card.sinBinServed);
-    if (restore) _showSlots(next);
+    if (restore) _previewSlots(sheet.slots, next);
     setState(() => _hiddenCards.add(cardId));
     final saved = await _run(
       () => _send(
         LiveChange(
           slots: restore ? _writes(sheet, next) : const {},
+          benchSince:
+              restore ? _benchWrites(sheet, sheet.slots, next) : const {},
           deleteCardId: cardId,
         ),
       ),
@@ -1197,7 +1286,14 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     if (saved != null) return;
     if (!mounted) return;
     setState(() => _hiddenCards.remove(cardId));
-    if (restore) _showSlots(sheet.slots);
+    if (restore) _revertPreview(sheet.slots);
+  }
+
+  Substitute? _subById(String id) {
+    for (final sub in _subs(watch: false)) {
+      if (sub.id == id) return sub;
+    }
+    return null;
   }
 
   StoredCard? _cardById(String cardId) {
@@ -1236,12 +1332,26 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     if (placement == null) return;
     final sheet = _sheetOf(_squad(watch: false), _format(watch: false));
     final next = undoMoves(sheet.slots, placement.moves);
-    _showSlots(next);
+    _previewSlots(
+      sheet.slots,
+      next,
+      restoreWhenBenched: placement.benchSinceBefore,
+    );
     final saved = await _run(
-      () => _send(LiveChange(slots: _writes(sheet, next))),
+      () => _send(
+        LiveChange(
+          slots: _writes(sheet, next),
+          benchSince: _benchWrites(
+            sheet,
+            sheet.slots,
+            next,
+            restoreWhenBenched: placement.benchSinceBefore,
+          ),
+        ),
+      ),
     );
     if (saved == null || !mounted) {
-      if (saved == null) _showSlots(sheet.slots);
+      if (saved == null) _revertPreview(sheet.slots);
       return;
     }
     setState(() {
@@ -1261,7 +1371,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
           ref.read(clubChoseProvider)?.id,
           ref.read(seasonChoseProvider)?.id,
           widget.match.id,
-          change.withBenchSince(_elapsedSeconds()),
+          change,
         );
   }
 

@@ -176,6 +176,7 @@ class _FieldPlayer extends StatelessWidget {
             child: _PlayerDisc(
               player: player,
               highlighted: highlighted || candidate.isNotEmpty,
+              hot: candidate.isNotEmpty,
             ),
           ),
         );
@@ -207,10 +208,10 @@ class _EmptySlot extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: hot ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF),
+                color: hot ? const Color(0xAAFFF59D) : const Color(0x22FFFFFF),
                 border: Border.all(
-                  color: Colors.white,
-                  width: hot ? 2 : 1,
+                  color: hot ? const Color(0xFFF9A825) : Colors.white,
+                  width: hot ? 3 : 1,
                 ),
               ),
               child: Center(
@@ -235,11 +236,13 @@ class _PlayerDisc extends StatelessWidget {
   const _PlayerDisc({
     required this.player,
     required this.highlighted,
+    this.hot = false,
     this.lifting = false,
   });
 
   final PitchPlayer player;
   final bool highlighted;
+  final bool hot;
   final bool lifting;
 
   @override
@@ -257,20 +260,32 @@ class _PlayerDisc extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: highlighted
-                        ? const Color(0xFF1565C0)
-                        : (goalkeeper ? const Color(0xFFF9A825) : Colors.white),
-                    width: highlighted ? 3 : 2,
+                    color: hot
+                        ? const Color(0xFFF9A825)
+                        : highlighted
+                            ? const Color(0xFF1565C0)
+                            : (goalkeeper
+                                ? const Color(0xFFF9A825)
+                                : Colors.white),
+                    width: hot || highlighted ? 4 : 2,
                   ),
-                  boxShadow: lifting
+                  boxShadow: hot
                       ? const [
                           BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 8,
-                            offset: Offset(0, 3),
+                            color: Color(0xCCF9A825),
+                            blurRadius: 12,
+                            spreadRadius: 2,
                           ),
                         ]
-                      : null,
+                      : lifting
+                          ? const [
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 8,
+                                offset: Offset(0, 3),
+                              ),
+                            ]
+                          : null,
                 ),
                 child: PlayerPhoto(
                   photoUrl: player.photoUrl,

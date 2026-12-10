@@ -141,7 +141,7 @@ class _ListMatchClockState extends State<_ListMatchClock> {
     return Text(
       formatMatchElapsed(_elapsed()),
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: Colors.red,
+            color: widget.status.runsClock ? Colors.red : Colors.black,
             fontWeight: FontWeight.w700,
           ),
     );

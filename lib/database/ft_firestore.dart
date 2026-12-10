@@ -627,11 +627,11 @@ class DatabaseFirestore {
         final data = <String, dynamic>{
           "slot": slot ?? FieldValue.delete(),
         };
-        if (slot == null) {
-          final since = change.benchSinceSeconds;
-          data["benchSince"] = since ?? FieldValue.delete();
-        } else {
+        if (slot != null) {
           data["benchSince"] = FieldValue.delete();
+        } else if (change.benchSince.containsKey(squadId)) {
+          final since = change.benchSince[squadId];
+          data["benchSince"] = since ?? FieldValue.delete();
         }
         batch.update(matchRef.collection("squad").doc(squadId), data);
       });
@@ -696,6 +696,11 @@ class DatabaseFirestore {
         };
         final minute = change.substituteMinute;
         if (minute != null) data[SubstituteKey.time.value] = minute;
+        if (change.playerInBenchSinceKnown) {
+          data["playerInBenchSinceKnown"] = true;
+          final since = change.playerInBenchSince;
+          if (since != null) data["playerInBenchSince"] = since;
+        }
         batch.set(subRef, data);
       }
 
@@ -831,6 +836,7 @@ class DatabaseFirestore {
           deleteOpponentGoalId != null ||
           patchOpponentGoalId != null ||
           change.opponentScore != null ||
+          change.benchSince.isNotEmpty ||
           change.benchSinceOnly.isNotEmpty;
       if (!hasWrite) return const LiveChangeResult();
 

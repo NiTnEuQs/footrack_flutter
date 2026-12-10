@@ -75,12 +75,17 @@ class StoredPlacement {
     required this.moves,
     required this.sortMillis,
     required this.minute,
+    this.benchSinceBefore = const {},
   });
 
   final String id;
   final List<PlayerMove> moves;
   final int sortMillis;
   final int? minute;
+
+  /// Bench stamp of each player who left the bench, so an undo can put it back.
+  /// A null value means the stint had started at kickoff.
+  final Map<String, int?> benchSinceBefore;
 }
 
 enum HistoryKind {

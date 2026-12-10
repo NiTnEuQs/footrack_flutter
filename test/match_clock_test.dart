@@ -161,18 +161,25 @@ void main() {
       storedSecondsForClockChange(
         current: MatchStatusEnum.playingFirst,
         next: MatchStatusEnum.playingSecond,
-        storedSeconds: 0,
-        liveSeconds: 23 * 60 + 10,
+        storedSeconds: 23 * 60 + 10,
         halfTimeMinutes: 45,
       ),
-      23 * 60 + 10,
+      45 * 60,
+    );
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.pausedFirst,
+        next: MatchStatusEnum.playingSecond,
+        storedSeconds: 20 * 60,
+        halfTimeMinutes: 25,
+      ),
+      25 * 60,
     );
     expect(
       storedSecondsForClockChange(
         current: MatchStatusEnum.none,
         next: MatchStatusEnum.playingSecond,
         storedSeconds: 0,
-        liveSeconds: 0,
         halfTimeMinutes: 45,
       ),
       45 * 60,
