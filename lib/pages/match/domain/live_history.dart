@@ -12,6 +12,32 @@ int? eventMinute({required bool matchStarted, required Duration elapsed}) {
   return minutes == 0 ? 1 : minutes;
 }
 
+/// Minute shown on the half-time history row.
+///
+/// Zero means the whistle blew before any time was played, so the row has
+/// no minute. Otherwise it uses the same rule as a goal or a substitution.
+int? halfBreakHistoryMinute(int seconds) {
+  if (seconds <= 0) return null;
+  return eventMinute(
+    matchStarted: true,
+    elapsed: Duration(seconds: seconds),
+  );
+}
+
+/// Index of the half-time row in a newest-first event list.
+///
+/// [eventMinutes] follows the history tab: higher minutes first, missing
+/// minutes last. The whistle is the last thing that happens at its minute,
+/// so it is placed ahead of events stamped with that same minute.
+int halfBreakInsertIndex(List<int?> eventMinutes, int? breakMinute) {
+  for (var i = 0; i < eventMinutes.length; i++) {
+    final minute = eventMinutes[i];
+    if (minute == null) return i;
+    if (breakMinute != null && minute <= breakMinute) return i;
+  }
+  return eventMinutes.length;
+}
+
 /// Elapsed minute from the match document, including a running segment.
 int? liveEventMinute({
   required bool matchStarted,

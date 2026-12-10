@@ -11,7 +11,7 @@ import "package:footrack_front/utils/live_banner.dart";
 import "package:footrack_front/utils/match_clock.dart";
 
 /// Red strip shown on every screen except the match itself, while a match
-/// is underway (playing, timeout or the second half). Several matches open
+/// is underway (playing, timeout, half time or the second half). Several matches open
 /// a picker.
 class LiveMatchBanner extends ConsumerStatefulWidget {
   const LiveMatchBanner({super.key, required this.navigatorKey});

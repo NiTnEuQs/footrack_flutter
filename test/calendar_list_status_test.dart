@@ -40,6 +40,16 @@ void main() {
     expect(text.style?.color, Colors.red);
   });
 
+  testWidgets("half time says Mi-temps in red", (tester) async {
+    await show(tester, MatchStatusEnum.halfTime);
+    expect(find.text("Mi-temps"), findsOneWidget);
+    final text = tester.widget<Text>(find.text("Mi-temps"));
+    expect(text.style?.color, Colors.red);
+    expect(find.text("2:05"), findsNothing);
+    expect(find.byIcon(Icons.circle), findsNothing);
+    expect(find.byIcon(Icons.pause), findsNothing);
+  });
+
   testWidgets("a finished match says so in black", (tester) async {
     await show(tester, MatchStatusEnum.finished);
     expect(find.text("Match terminé"), findsOneWidget);

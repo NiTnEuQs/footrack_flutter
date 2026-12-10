@@ -45,6 +45,11 @@ class Match extends Document<Match> {
   /// Minute the second half starts, when the document stores `halfTime`.
   int? halfTime;
 
+  /// Seconds played when the half-time whistle blew.
+  /// Kept after the second half jumps the clock to 25:00 or 45:00,
+  /// so the history can still show that minute. Not the `halfTime` field.
+  int? halfBreakSeconds;
+
   /// Formation id such as `4-4-2` or `1-2-1`. The pitch format lives on the season.
   String? formation;
 
@@ -62,6 +67,10 @@ class Match extends Document<Match> {
     final rawHalf = data?["halfTime"];
     if (rawHalf is int) {
       halfTime = rawHalf;
+    }
+    final rawBreak = data?["halfBreakSeconds"];
+    if (rawBreak is int) {
+      halfBreakSeconds = rawBreak;
     }
     final rawFormation = data?["formation"];
     if (rawFormation is String && rawFormation.isNotEmpty) {

@@ -17,7 +17,7 @@ Duration secondHalfElapsed(int halfTimeMinutes) {
   return Duration(minutes: halfTimeMinutes);
 }
 
-/// "Début" / "Temps mort". Finished matches stay stopped.
+/// "Début" / "Temps mort". Half time and a finished match stay stopped.
 MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
@@ -26,6 +26,8 @@ MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
       return MatchStatusEnum.pausedFirst;
     case MatchStatusEnum.pausedFirst:
       return MatchStatusEnum.playingFirst;
+    case MatchStatusEnum.halfTime:
+      return null;
     case MatchStatusEnum.playingSecond:
       return MatchStatusEnum.pausedSecond;
     case MatchStatusEnum.pausedSecond:
@@ -35,12 +37,15 @@ MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
   }
 }
 
-/// "Mi-temps" until the second half has started, then "Fin du match".
+/// First half opens the break. The break starts the second half.
+/// The second half is the only status that finishes the match.
 MatchStatusEnum? statusAfterHalfTimeOrStop(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.pausedFirst:
+      return MatchStatusEnum.halfTime;
+    case MatchStatusEnum.halfTime:
       return MatchStatusEnum.playingSecond;
     case MatchStatusEnum.playingSecond:
     case MatchStatusEnum.pausedSecond:
@@ -50,13 +55,16 @@ MatchStatusEnum? statusAfterHalfTimeOrStop(MatchStatusEnum status) {
   }
 }
 
-/// Label of the stop button. Half time stays available through the first half.
+/// Label of the stop button.
+/// "Fin du match" exists only once the second half has started.
 String halfTimeOrStopLabel(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.pausedFirst:
       return "Mi-temps";
+    case MatchStatusEnum.halfTime:
+      return "2e mi-temps";
     case MatchStatusEnum.playingSecond:
     case MatchStatusEnum.pausedSecond:
     case MatchStatusEnum.finished:
@@ -64,11 +72,13 @@ String halfTimeOrStopLabel(MatchStatusEnum status) {
   }
 }
 
-/// True once the match has started and until it is finished, pause included.
+/// True once the match has started and until it is finished.
+/// The half-time break counts: the match is still underway.
 bool matchIsUnderway(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.halfTime:
     case MatchStatusEnum.playingSecond:
     case MatchStatusEnum.pausedSecond:
       return true;
@@ -80,8 +90,10 @@ bool matchIsUnderway(MatchStatusEnum status) {
 
 /// Seconds written when the clock status changes.
 ///
-/// Starting the second half lands on [halfTimeMinutes] (25 in futsal, 45 on
-/// grass), whether the first half was played or skipped.
+/// Entering the break keeps the current total: the clock then freezes the
+/// live elapsed time. Leaving the break for the second half lands on
+/// [halfTimeMinutes] (25 in futsal, 45 on grass), including a direct jump
+/// from the first half.
 int storedSecondsForClockChange({
   required MatchStatusEnum current,
   required MatchStatusEnum next,
@@ -91,7 +103,8 @@ int storedSecondsForClockChange({
   final startsSecondHalf = next == MatchStatusEnum.playingSecond &&
       (current == MatchStatusEnum.none ||
           current == MatchStatusEnum.playingFirst ||
-          current == MatchStatusEnum.pausedFirst);
+          current == MatchStatusEnum.pausedFirst ||
+          current == MatchStatusEnum.halfTime);
   if (startsSecondHalf) return secondHalfElapsed(halfTimeMinutes).inSeconds;
   return storedSeconds < 0 ? 0 : storedSeconds;
 }

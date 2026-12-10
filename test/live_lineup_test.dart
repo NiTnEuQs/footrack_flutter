@@ -626,6 +626,33 @@ void main() {
     );
     expect(formatSinBinCountdown(125), "2:05");
     expect(formatSinBinCountdown(0), "0:00");
+
+    const frozen = 12 * 60 + 34;
+    expect(
+      sinBinRemainingSeconds(startedAtSeconds: 11 * 60, elapsedSeconds: frozen),
+      26,
+    );
+    expect(
+      benchStintMinutes(
+        onBench: true,
+        sentOff: false,
+        sinBinActive: false,
+        matchStarted: true,
+        elapsedSeconds: frozen,
+        benchSinceSeconds: 10 * 60,
+      ),
+      2,
+    );
+  });
+
+  test("the half-time row sits at the end of its minute", () {
+    expect(halfBreakHistoryMinute(0), isNull);
+    expect(halfBreakHistoryMinute(40), 1);
+    expect(halfBreakHistoryMinute(12 * 60 + 34), 12);
+    expect(halfBreakInsertIndex(const [20, 12, 5], 12), 1);
+    expect(halfBreakInsertIndex(const [20, 12, 5], 25), 0);
+    expect(halfBreakInsertIndex(const [20, null], null), 1);
+    expect(halfBreakInsertIndex(const [], 12), 0);
   });
 
   test("bench minutes ignore sent-off players and an active exclusion", () {

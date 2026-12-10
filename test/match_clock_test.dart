@@ -130,23 +130,33 @@ void main() {
         MatchStatusEnum.pausedSecond);
     expect(statusAfterStartOrPause(MatchStatusEnum.pausedSecond),
         MatchStatusEnum.playingSecond);
+    expect(statusAfterStartOrPause(MatchStatusEnum.halfTime), isNull);
     expect(statusAfterHalfTimeOrStop(MatchStatusEnum.none),
-        MatchStatusEnum.playingSecond);
+        MatchStatusEnum.halfTime);
     expect(halfTimeOrStopLabel(MatchStatusEnum.none), "Mi-temps");
+    expect(halfTimeOrStopLabel(MatchStatusEnum.halfTime), "2e mi-temps");
     expect(secondHalfElapsed(45), const Duration(minutes: 45));
+    expect(MatchStatusEnum.halfTime.runsClock, isFalse);
+    expect(matchIsUnderway(MatchStatusEnum.halfTime), isTrue);
   });
 
-  test("half time stays available until the second half starts", () {
+  test("half time is a pause, then the second half starts at the nominal minute",
+      () {
     expect(
       statusAfterHalfTimeOrStop(MatchStatusEnum.playingFirst),
-      MatchStatusEnum.playingSecond,
+      MatchStatusEnum.halfTime,
     );
     expect(
       statusAfterHalfTimeOrStop(MatchStatusEnum.pausedFirst),
+      MatchStatusEnum.halfTime,
+    );
+    expect(
+      statusAfterHalfTimeOrStop(MatchStatusEnum.halfTime),
       MatchStatusEnum.playingSecond,
     );
     expect(halfTimeOrStopLabel(MatchStatusEnum.playingFirst), "Mi-temps");
     expect(halfTimeOrStopLabel(MatchStatusEnum.pausedFirst), "Mi-temps");
+    expect(halfTimeOrStopLabel(MatchStatusEnum.halfTime), "2e mi-temps");
     expect(
       statusAfterHalfTimeOrStop(MatchStatusEnum.playingSecond),
       MatchStatusEnum.finished,
@@ -160,29 +170,88 @@ void main() {
     expect(
       storedSecondsForClockChange(
         current: MatchStatusEnum.playingFirst,
-        next: MatchStatusEnum.playingSecond,
+        next: MatchStatusEnum.halfTime,
         storedSeconds: 23 * 60 + 10,
         halfTimeMinutes: 45,
       ),
-      45 * 60,
+      23 * 60 + 10,
     );
     expect(
       storedSecondsForClockChange(
-        current: MatchStatusEnum.pausedFirst,
+        current: MatchStatusEnum.halfTime,
         next: MatchStatusEnum.playingSecond,
-        storedSeconds: 20 * 60,
+        storedSeconds: 12 * 60 + 34,
         halfTimeMinutes: 25,
       ),
       25 * 60,
     );
     expect(
       storedSecondsForClockChange(
-        current: MatchStatusEnum.none,
+        current: MatchStatusEnum.halfTime,
         next: MatchStatusEnum.playingSecond,
-        storedSeconds: 0,
+        storedSeconds: 12 * 60 + 34,
         halfTimeMinutes: 45,
       ),
       45 * 60,
+    );
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.playingFirst,
+        next: MatchStatusEnum.playingSecond,
+        storedSeconds: 23 * 60 + 10,
+        halfTimeMinutes: 45,
+      ),
+      45 * 60,
+    );
+  });
+
+  test("first half, break, second half, then full time", () {
+    final kickoff = DateTime(2026, 6, 1, 12);
+    final first = const MatchClock().sync(
+      status: MatchStatusEnum.playingFirst,
+      stored: Duration.zero,
+      now: kickoff,
+    );
+    final whistle = kickoff.add(const Duration(minutes: 12, seconds: 34));
+    final breakClock = first.sync(
+      status: MatchStatusEnum.halfTime,
+      stored: Duration.zero,
+      now: whistle,
+    );
+
+    expect(breakClock.isRunning, isFalse);
+    expect(
+      breakClock.elapsedAt(whistle),
+      const Duration(minutes: 12, seconds: 34),
+    );
+    expect(
+      breakClock.elapsedAt(whistle.add(const Duration(minutes: 8))),
+      const Duration(minutes: 12, seconds: 34),
+    );
+
+    final restart = whistle.add(const Duration(minutes: 8));
+    final second = breakClock.sync(
+      status: MatchStatusEnum.playingSecond,
+      stored: const Duration(minutes: 25),
+      now: restart,
+    );
+    expect(second.elapsedAt(restart), const Duration(minutes: 25));
+    expect(formatMatchElapsed(second.elapsedAt(restart)), "25:00");
+    expect(
+      second.elapsedAt(restart.add(const Duration(seconds: 5))),
+      const Duration(minutes: 25, seconds: 5),
+    );
+
+    final endedAt = restart.add(const Duration(minutes: 3));
+    final ended = second.sync(
+      status: MatchStatusEnum.finished,
+      stored: Duration.zero,
+      now: endedAt,
+    );
+    expect(ended.elapsedAt(endedAt), const Duration(minutes: 28));
+    expect(
+      ended.elapsedAt(endedAt.add(const Duration(minutes: 10))),
+      const Duration(minutes: 28),
     );
   });
 
@@ -214,9 +283,9 @@ void main() {
     expect(formatMatchElapsed(grass.elapsedAt(atHalf)), "45:00");
   });
 
-  testWidgets("half time shows 25:00 and 45:00 on the same frame",
+  testWidgets("half time freezes the clock, then the second half shows 25:00",
       (tester) async {
-    final now = DateTime(2026, 6, 1, 12);
+    var now = DateTime(2026, 6, 1, 12);
     final controller = MatchClockController(now: () => now);
     addTearDown(controller.dispose);
 
@@ -235,9 +304,32 @@ void main() {
 
     await show(MatchStatusEnum.playingFirst, 12 * 60 + 34);
     expect(find.text("12:34"), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text("12:34")).style?.color,
+      Colors.red,
+    );
+
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text("12:35"), findsOneWidget);
+
+    await show(MatchStatusEnum.halfTime, 12 * 60 + 35);
+    expect(find.text("12:35"), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text("12:35")).style?.color,
+      isNot(Colors.red),
+    );
+
+    now = now.add(const Duration(minutes: 6));
+    await tester.pump(const Duration(minutes: 6));
+    expect(find.text("12:35"), findsOneWidget);
 
     await show(MatchStatusEnum.playingSecond, 25 * 60);
     expect(find.text("25:00"), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text("25:00")).style?.color,
+      Colors.red,
+    );
 
     await show(MatchStatusEnum.playingSecond, 45 * 60);
     expect(find.text("45:00"), findsOneWidget);

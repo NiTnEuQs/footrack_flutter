@@ -222,10 +222,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
 
     final seconds = _clock.current.inSeconds;
     final anchor = _clock.segmentStartedAt;
+    final enteringBreak = next == MatchStatusEnum.halfTime;
     match
       ..status = next.name
       ..time = seconds
       ..clockAnchor = anchor;
+    if (enteringBreak) match.halfBreakSeconds = seconds;
     ref.read(dbProvider).updateMatchClock(
           ref.read(clubChoseProvider)?.id,
           ref.read(seasonChoseProvider)?.id,
@@ -233,6 +235,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
           next.name,
           seconds,
           anchor,
+          halfBreakSeconds: enteringBreak ? seconds : null,
         );
     setState(() {});
   }
@@ -596,6 +599,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                           onOpponentGoal: () => _addOpponentGoal(match),
                         ),
                         EventsListPage(
+                          halfBreakSeconds: match.halfBreakSeconds,
                           events: <PlayerEvent>[
                             ...goals,
                             ...substitutes,
@@ -661,6 +665,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
 
   Widget _matchTimeLabel(Match match, {TextStyle? textStyle}) {
     final status = match.getStatus();
+    if (status == MatchStatusEnum.halfTime) {
+      final style = textStyle ??
+          Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              );
+      return Text("Mi-temps", style: style);
+    }
     if (status != MatchStatusEnum.none) {
       return MatchElapsedClock(
         controller: _clock,
@@ -692,17 +703,30 @@ class EventsListPage extends ConsumerWidget {
   const EventsListPage({
     super.key,
     required this.events,
+    this.halfBreakSeconds,
     this.onEventTap,
     this.onEventLongPress,
   });
 
   final List<PlayerEvent> events;
+
+  /// Seconds played when the half-time whistle blew. Null when the break
+  /// has not happened. The row is not an undo target.
+  final int? halfBreakSeconds;
   final Function(PlayerEvent? event)? onEventTap;
   final Function(PlayerEvent? event)? onEventLongPress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return events.isEmpty
+    final breakSeconds = halfBreakSeconds;
+    final breakIndex = breakSeconds == null
+        ? null
+        : halfBreakInsertIndex(
+            [for (final event in events) event.getTime()],
+            halfBreakHistoryMinute(breakSeconds),
+          );
+    final count = events.length + (breakIndex == null ? 0 : 1);
+    return count == 0
         ? Center(
             child: Text(
               "Aucun évènement",
@@ -710,7 +734,7 @@ class EventsListPage extends ConsumerWidget {
             ),
           )
         : ListView.separated(
-            itemCount: events.length,
+            itemCount: count,
             separatorBuilder: (context, index) {
               return Container(
                 height: 1,
@@ -718,7 +742,14 @@ class EventsListPage extends ConsumerWidget {
               );
             },
             itemBuilder: (context, index) {
-              var event = events[index];
+              if (breakIndex != null && index == breakIndex) {
+                return _HalfTimeHistoryTile(
+                  minute: halfBreakHistoryMinute(breakSeconds!),
+                );
+              }
+              final eventIndex =
+                  breakIndex != null && index > breakIndex ? index - 1 : index;
+              var event = events[eventIndex];
 
               return InkWell(
                 onTap: () {
@@ -767,6 +798,41 @@ class EventsListPage extends ConsumerWidget {
   }
 }
 
+class _HalfTimeHistoryTile extends StatelessWidget {
+  const _HalfTimeHistoryTile({required this.minute});
+
+  final int? minute;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.xs,
+        vertical: Spacing.s,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.timelapse, color: Colors.red),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Mi-temps", style: style),
+                  Text("Pause", style: style),
+                ],
+              ),
+            ),
+          ),
+          if (minute != null) Text("$minute'", style: style),
+        ],
+      ),
+    );
+  }
+}
+
 enum _MatchEventChoice {
   goal,
   substitution,
@@ -810,6 +876,7 @@ String _startOrPauseTitle(MatchStatusEnum status) {
     case MatchStatusEnum.pausedFirst:
     case MatchStatusEnum.pausedSecond:
       return "Reprise";
+    case MatchStatusEnum.halfTime:
     case MatchStatusEnum.finished:
       return "Temps mort";
   }
@@ -852,9 +919,9 @@ class _MatchBar extends StatelessWidget {
                         : onStart,
                   ),
                   _BarButton(
-                    icon: halfTimeOrStopLabel(status) == "Mi-temps"
-                        ? Icons.timelapse
-                        : Icons.stop,
+                    icon: halfTimeOrStopLabel(status) == "Fin du match"
+                        ? Icons.stop
+                        : Icons.timelapse,
                     label: halfTimeOrStopLabel(status),
                     onPressed: statusAfterHalfTimeOrStop(status) == null
                         ? null

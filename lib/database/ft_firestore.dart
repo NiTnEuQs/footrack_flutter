@@ -563,11 +563,24 @@ class DatabaseFirestore {
     String? matchId,
     String status,
     int elapsedSeconds,
-    DateTime? segmentStartedAt,
-  ) async {
+    DateTime? segmentStartedAt, {
+    int? halfBreakSeconds,
+  }) async {
     if (clubId == null || seasonId == null || matchId == null) return false;
 
     try {
+      final data = <String, dynamic>{
+        "status": status,
+        "time": elapsedSeconds,
+        "clockAnchor": segmentStartedAt == null
+            ? FieldValue.delete()
+            : Timestamp.fromDate(segmentStartedAt),
+      };
+      // Written once, when the break starts. Later transitions leave it so
+      // the history row survives the jump to 25:00 or 45:00.
+      if (halfBreakSeconds != null) {
+        data["halfBreakSeconds"] = halfBreakSeconds;
+      }
       await _firestore
           .collection("clubs")
           .doc(clubId)
@@ -575,13 +588,7 @@ class DatabaseFirestore {
           .doc(seasonId)
           .collection("matchs")
           .doc(matchId)
-          .update({
-        "status": status,
-        "time": elapsedSeconds,
-        "clockAnchor": segmentStartedAt == null
-            ? FieldValue.delete()
-            : Timestamp.fromDate(segmentStartedAt),
-      });
+          .update(data);
       return true;
     } catch (e) {
       return Future.error(e);

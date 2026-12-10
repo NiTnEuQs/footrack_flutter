@@ -97,6 +97,14 @@ Widget? _listMark(
               fontWeight: FontWeight.w700,
             ),
       );
+    case MatchStatusEnum.halfTime:
+      return Text(
+        "Mi-temps",
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Colors.red,
+              fontWeight: FontWeight.w700,
+            ),
+      );
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.playingSecond:
       return _StatusRow(
