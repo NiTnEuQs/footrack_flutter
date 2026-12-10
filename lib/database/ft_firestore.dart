@@ -1,4 +1,5 @@
 import "package:cloud_firestore/cloud_firestore.dart";
+import "package:footrack_front/database/live_change.dart";
 import "package:footrack_front/models/account.dart";
 import "package:footrack_front/models/club.dart";
 import "package:footrack_front/models/goal.dart";
@@ -98,6 +99,7 @@ class DatabaseFirestore {
         GoalKey.scorer.value: m.scorer,
         GoalKey.passer.value: m.passer,
         GoalKey.time.value: m.time,
+        "passerPending": m.passerPending,
       });
       return true;
     } catch (e) {
@@ -407,6 +409,7 @@ class DatabaseFirestore {
         GoalKey.scorer.value: m.scorer,
         GoalKey.passer.value: m.passer,
         GoalKey.time.value: m.time,
+        "passerPending": m.passerPending,
       });
       return true;
     } catch (e) {
@@ -578,6 +581,115 @@ class DatabaseFirestore {
     }
   }
 
+  /// Writes a live lineup change in one batch: tactics, slots, goal, substitute.
+  Future<LiveChangeResult?> commitLiveChange(
+    String? clubId,
+    String? seasonId,
+    String? matchId,
+    LiveChange change,
+  ) async {
+    if (clubId == null || seasonId == null || matchId == null) return null;
+
+    try {
+      final matchRef = _firestore
+          .collection("clubs")
+          .doc(clubId)
+          .collection("seasons")
+          .doc(seasonId)
+          .collection("matchs")
+          .doc(matchId);
+      final batch = _firestore.batch();
+      final now = Timestamp.fromDate(DateTime.now());
+      String? goalId;
+      String? substituteId;
+
+      final tactics = <String, dynamic>{};
+      if (change.pitchFormat != null) {
+        tactics["pitchFormat"] = change.pitchFormat;
+      }
+      if (change.formation != null) tactics["formation"] = change.formation;
+      if (tactics.isNotEmpty) batch.update(matchRef, tactics);
+
+      change.slots.forEach((squadId, slot) {
+        batch.update(matchRef.collection("squad").doc(squadId), {
+          "slot": slot ?? FieldValue.delete(),
+        });
+      });
+
+      if (change.createGoal) {
+        final scorerPath = change.scorerPath;
+        if (scorerPath == null || scorerPath.isEmpty) return null;
+        final goalRef = matchRef.collection("goals").doc();
+        goalId = goalRef.id;
+        final data = <String, dynamic>{
+          GoalKey.scorer.value: _firestore.doc(scorerPath),
+          "passerPending": true,
+          "createdAt": now,
+          "updatedAt": now,
+        };
+        final minute = change.goalMinute;
+        if (minute != null) data[GoalKey.time.value] = minute;
+        batch.set(goalRef, data);
+      }
+
+      final patchGoalId = change.patchGoalId;
+      if (patchGoalId != null) {
+        final data = <String, dynamic>{
+          "updatedAt": now,
+        };
+        final pending = change.patchPasserPending;
+        if (pending != null) data["passerPending"] = pending;
+        if (change.clearPasser) {
+          data[GoalKey.passer.value] = FieldValue.delete();
+        } else if (change.patchPasserPath != null) {
+          data[GoalKey.passer.value] = _firestore.doc(change.patchPasserPath!);
+        }
+        batch.update(matchRef.collection("goals").doc(patchGoalId), data);
+      }
+
+      final deleteGoalId = change.deleteGoalId;
+      if (deleteGoalId != null) {
+        batch.delete(matchRef.collection("goals").doc(deleteGoalId));
+      }
+
+      if (change.createSubstitute) {
+        final playerInPath = change.playerInPath;
+        final playerOutPath = change.playerOutPath;
+        if (playerInPath == null || playerOutPath == null) return null;
+        final subRef = matchRef.collection("substitutes").doc();
+        substituteId = subRef.id;
+        final data = <String, dynamic>{
+          SubstituteKey.playerIn.value: _firestore.doc(playerInPath),
+          SubstituteKey.playerOut.value: _firestore.doc(playerOutPath),
+          "createdAt": now,
+          "updatedAt": now,
+        };
+        final minute = change.substituteMinute;
+        if (minute != null) data[SubstituteKey.time.value] = minute;
+        batch.set(subRef, data);
+      }
+
+      final deleteSubstituteId = change.deleteSubstituteId;
+      if (deleteSubstituteId != null) {
+        batch.delete(matchRef.collection("substitutes").doc(deleteSubstituteId));
+      }
+
+      final hasWrite = tactics.isNotEmpty ||
+          change.slots.isNotEmpty ||
+          change.createGoal ||
+          patchGoalId != null ||
+          deleteGoalId != null ||
+          change.createSubstitute ||
+          deleteSubstituteId != null;
+      if (!hasWrite) return const LiveChangeResult();
+
+      await batch.commit();
+      return LiveChangeResult(goalId: goalId, substituteId: substituteId);
+    } catch (e) {
+      return Future.error(e);
+    }
+  }
+
   // Edit a Club
   Future<bool> editClub(String clubId, Club c) async {
     try {
@@ -591,7 +703,7 @@ class DatabaseFirestore {
   /// Copies the season document at [seasonId] inside [clubId].
   ///
   /// [keepPlayers], [keepMatches] and [keepOpponents] are independent.
-  /// A kept match is copied with its goals and substitutes. References are
+  /// A kept match is copied with its squad, goals and substitutes. References are
   /// retargeted onto copied players or opponents when that collection is kept,
   /// and left pointing at the source documents otherwise.
   Future<bool> duplicateSeason(
@@ -711,6 +823,13 @@ class DatabaseFirestore {
           newMatchRef.collection("substitutes").doc(),
           substituteData,
         );
+      }
+
+      final squad = await matchDoc.reference.collection("squad").get();
+      for (final squadDoc in squad.docs) {
+        final squadData = Map<String, dynamic>.from(squadDoc.data());
+        _retargetReference(squadData, "player", copiedByPath);
+        await batch.set(newMatchRef.collection("squad").doc(), squadData);
       }
     }
   }

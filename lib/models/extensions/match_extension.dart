@@ -11,6 +11,7 @@ import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/opponent.dart";
 import "package:footrack_front/models/squad_player.dart";
 import "package:footrack_front/models/substitute.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 
 extension MatchExtension on Match? {
   // Getters
@@ -29,6 +30,10 @@ extension MatchExtension on Match? {
       defaultValue;
 
   int getHalfTime({int defaultValue = 0}) => this?.halfTime ?? defaultValue;
+
+  PitchFormat getPitchFormat() => pitchFormatFromStorage(this?.pitchFormat);
+
+  FormationSpec getFormation() => formationFor(getPitchFormat(), this?.formation);
 
   int getScoreOpponent({int defaultValue = 0}) => this?.scoreOpponent ?? defaultValue;
 

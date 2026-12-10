@@ -40,6 +40,12 @@ class Match extends Document<Match> {
   /// Minute the second half starts, when the document stores `halfTime`.
   int? halfTime;
 
+  /// `futsal` or `grass`. Absent documents stay on grass.
+  String? pitchFormat;
+
+  /// Formation id such as `4-4-2` or `1-2-1`.
+  String? formation;
+
   void _loadClockFields(Map<String, dynamic>? data) {
     final rawAnchor = data?["clockAnchor"];
     if (rawAnchor is Timestamp) {
@@ -48,6 +54,14 @@ class Match extends Document<Match> {
     final rawHalf = data?["halfTime"];
     if (rawHalf is int) {
       halfTime = rawHalf;
+    }
+    final rawFormat = data?["pitchFormat"];
+    if (rawFormat is String && rawFormat.isNotEmpty) {
+      pitchFormat = rawFormat;
+    }
+    final rawFormation = data?["formation"];
+    if (rawFormation is String && rawFormation.isNotEmpty) {
+      formation = rawFormation;
     }
   }
 

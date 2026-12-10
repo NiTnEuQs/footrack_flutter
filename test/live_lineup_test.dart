@@ -1,0 +1,386 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:footrack_front/pages/match/domain/live_history.dart";
+import "package:footrack_front/pages/match/domain/live_lineup.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
+
+void main() {
+  test("default formations field the right number of players", () {
+    expect(formationFor(PitchFormat.futsal, null).id, "1-2-1");
+    expect(formationFor(PitchFormat.grass, null).id, "4-4-2");
+    expect(formationFor(PitchFormat.grass, "missing").id, "4-4-2");
+
+    for (final formation in formationsFor(PitchFormat.futsal)) {
+      expect(formation.playersOnField, 5);
+      expect(slotsOf(formation), hasLength(5));
+    }
+    for (final formation in formationsFor(PitchFormat.grass)) {
+      expect(formation.playersOnField, 11);
+      expect(slotsOf(formation), hasLength(11));
+    }
+  });
+
+  test("the goalkeeper is the bottom slot and lines keep their counts", () {
+    final slots = slotsOf(formationFor(PitchFormat.grass, "4-3-3"));
+    expect(slots.first.goalkeeper, isTrue);
+    expect(slots.first.index, 0);
+    expect(slots.first.x, 0.5);
+    for (final slot in slots.skip(1)) {
+      expect(slot.y, lessThan(slots.first.y));
+      expect(slot.goalkeeper, isFalse);
+    }
+
+    final futsal = slotsOf(formationFor(PitchFormat.futsal, "2-2"));
+    expect(futsal.map((slot) => slot.index), [0, 1, 2, 3, 4]);
+  });
+
+  test("an unknown format stays on grass", () {
+    expect(pitchFormatFromStorage(null), PitchFormat.grass);
+    expect(pitchFormatFromStorage("futsal"), PitchFormat.futsal);
+  });
+
+  test("normalize drops out-of-range slots and a second player on the same mark", () {
+    final slots = normalizeSlots(
+      {"gk": 0, "extra": 8, "a": 1, "b": 1},
+      PitchFormat.futsal.playersOnField,
+    );
+
+    expect(slots, {"gk": 0, "a": 1});
+  });
+
+  test("dropping a substitute on a starter is a substitution at that slot", () {
+    const before = {"starter": 3};
+    final plan = planDropOnPlayer(
+      slots: before,
+      draggedId: "sub",
+      targetId: "starter",
+    );
+
+    expect(plan, isA<SubstitutionDrop>());
+    final substitution = (plan as SubstitutionDrop).substitution;
+    expect(substitution.playerInId, "sub");
+    expect(substitution.playerOutId, "starter");
+    expect(substitution.slotIndex, 3);
+    expect(substitution.slots, {"sub": 3});
+    expect(before, {"starter": 3});
+  });
+
+  test("dropping a starter on a bench player brings that player on", () {
+    final plan = planDropOnPlayer(
+      slots: {"starter": 2, "other": 4},
+      draggedId: "starter",
+      targetId: "bench",
+    );
+
+    final substitution = (plan as SubstitutionDrop).substitution;
+    expect(substitution.playerInId, "bench");
+    expect(substitution.playerOutId, "starter");
+    expect(substitution.slots, {"other": 4, "bench": 2});
+  });
+
+  test("two starters swap spots without a substitution", () {
+    final plan = planDropOnPlayer(
+      slots: {"left": 1, "right": 2},
+      draggedId: "left",
+      targetId: "right",
+    );
+
+    final placement = (plan as PlacementDrop).placement;
+    expect(placement.slots, {"left": 2, "right": 1});
+    expect(placement.moves, hasLength(2));
+    expect(
+      undoMoves(placement.slots, placement.moves),
+      {"left": 1, "right": 2},
+    );
+  });
+
+  test("an empty slot places the player and the bench sends them off", () {
+    final placed = planDropOnSlot(
+      slots: {"gk": 0},
+      draggedId: "winger",
+      slotIndex: 4,
+      fieldSize: 5,
+    );
+    final onPitch = (placed as PlacementDrop).placement;
+    expect(onPitch.slots, {"gk": 0, "winger": 4});
+
+    final benched = planDropOnBench(slots: onPitch.slots, draggedId: "winger");
+    expect((benched as PlacementDrop).placement.slots, {"gk": 0});
+    expect(
+      undoMoves(onPitch.slots, onPitch.moves),
+      {"gk": 0},
+    );
+  });
+
+  test("dropping onto an occupied slot replaces that player", () {
+    final plan = planDropOnSlot(
+      slots: {"starter": 1},
+      draggedId: "sub",
+      slotIndex: 1,
+      fieldSize: 5,
+    );
+
+    final substitution = (plan as SubstitutionDrop).substitution;
+    expect(substitution.playerOutId, "starter");
+    expect(substitution.slots, {"sub": 1});
+  });
+
+  test("a drop on the same player or an out-of-range slot is ignored", () {
+    expect(
+      planDropOnPlayer(slots: {"a": 1}, draggedId: "a", targetId: "a"),
+      isA<IgnoredDrop>(),
+    );
+    expect(
+      planDropOnPlayer(slots: {}, draggedId: "a", targetId: "b"),
+      isA<IgnoredDrop>(),
+    );
+    expect(
+      planDropOnSlot(slots: {}, draggedId: "a", slotIndex: 9, fieldSize: 5),
+      isA<IgnoredDrop>(),
+    );
+    expect(
+      planDropOnBench(slots: {}, draggedId: "a"),
+      isA<IgnoredDrop>(),
+    );
+  });
+
+  test("undoing substitutions in reverse restores the original lineup", () {
+    var slots = {"a": 1, "gk": 0};
+    slots = (planDropOnPlayer(
+      slots: slots,
+      draggedId: "b",
+      targetId: "a",
+    ) as SubstitutionDrop)
+        .substitution
+        .slots;
+    expect(slots, {"gk": 0, "b": 1});
+
+    slots = (planDropOnPlayer(
+      slots: slots,
+      draggedId: "c",
+      targetId: "b",
+    ) as SubstitutionDrop)
+        .substitution
+        .slots;
+    expect(slots, {"gk": 0, "c": 1});
+
+    slots = undoSubstitution(slots, "c", "b");
+    expect(slots, {"gk": 0, "b": 1});
+    slots = undoSubstitution(slots, "b", "a");
+    expect(slots, {"gk": 0, "a": 1});
+  });
+
+  test("undoing an old substitution leaves players who are both benched", () {
+    final slots = {"c": 1};
+    expect(undoSubstitution(slots, "b", "a"), {"c": 1});
+  });
+
+  test("shrinking the format benches indexes that no longer exist", () {
+    final before = {"gk": 0, "back": 2, "wing": 8};
+    final after = slotsAfterFormat(before, PitchFormat.futsal);
+    expect(after, {"gk": 0, "back": 2});
+
+    final moves = movesForSlotChange(before, after);
+    expect(moves, hasLength(1));
+    expect(moves.single.playerId, "wing");
+    expect(moves.single.toSlot, isNull);
+    expect(undoMoves(after, moves), before);
+  });
+
+  test("slot writes assign every squad player and clear the bench", () {
+    final writes = slotWrites(
+      squadIdByPlayerPath: {
+        "gk": "s-gk",
+        "wing": "s-wing",
+        "bench": "s-bench",
+      },
+      nextByPlayerPath: {"gk": 0, "bench": 2},
+    );
+
+    expect(writes, {"s-gk": 0, "s-wing": null, "s-bench": 2});
+  });
+
+  test("the first minute is 1 and later minutes follow the clock", () {
+    expect(eventMinute(matchStarted: false, elapsed: Duration.zero), isNull);
+    expect(
+      eventMinute(matchStarted: true, elapsed: const Duration(seconds: 30)),
+      1,
+    );
+    expect(
+      eventMinute(matchStarted: true, elapsed: const Duration(seconds: 90)),
+      1,
+    );
+    expect(
+      eventMinute(matchStarted: true, elapsed: const Duration(seconds: 120)),
+      2,
+    );
+    expect(
+      eventMinute(matchStarted: true, elapsed: const Duration(minutes: 45, seconds: 5)),
+      45,
+    );
+
+    final started = DateTime(2026, 6, 1, 12);
+    expect(
+      liveEventMinute(
+        matchStarted: false,
+        storedSeconds: 0,
+        segmentStartedAt: started,
+        clockRunning: true,
+        now: started,
+      ),
+      isNull,
+    );
+    expect(
+      liveEventMinute(
+        matchStarted: true,
+        storedSeconds: 20,
+        segmentStartedAt: started,
+        clockRunning: true,
+        now: started.add(const Duration(seconds: 50)),
+      ),
+      1,
+    );
+    expect(
+      liveEventMinute(
+        matchStarted: true,
+        storedSeconds: 40 * 60,
+        segmentStartedAt: null,
+        clockRunning: false,
+        now: started,
+      ),
+      40,
+    );
+  });
+
+  test("goals, passes and substitutions are listed newest first and undoable", () {
+    String name(String id) => id;
+
+    final pending = buildLiveHistory(
+      goals: [
+        const StoredGoal(
+          id: "g1",
+          scorerId: "ali",
+          passerId: null,
+          passerPending: true,
+          minute: 12,
+          createdAtMillis: 1000,
+          updatedAtMillis: 1000,
+        ),
+      ],
+      subs: const [],
+      placements: const [],
+      name: name,
+    );
+    expect(pending, hasLength(1));
+    expect(pending.single.kind, HistoryKind.goal);
+    expect(pending.single.title, "But de ali");
+    expect(pending.single.subtitle, "Passeur ?");
+
+    final resolved = buildLiveHistory(
+      goals: [
+        const StoredGoal(
+          id: "g1",
+          scorerId: "ali",
+          passerId: "boa",
+          passerPending: false,
+          minute: 12,
+          createdAtMillis: 1000,
+          updatedAtMillis: 1500,
+        ),
+      ],
+      subs: [
+        const StoredSub(
+          id: "s1",
+          playerInId: "cam",
+          playerOutId: "ali",
+          minute: 20,
+          createdAtMillis: 2000,
+        ),
+      ],
+      placements: [
+        const StoredPlacement(
+          id: "p1",
+          moves: [PlayerMove(playerId: "deo", fromSlot: null, toSlot: 4)],
+          sortMillis: 500,
+          minute: 3,
+        ),
+      ],
+      name: name,
+    );
+
+    expect(resolved.map((row) => row.kind), [
+      HistoryKind.substitution,
+      HistoryKind.passer,
+      HistoryKind.goal,
+      HistoryKind.placement,
+    ]);
+    expect(resolved[0].title, "Entrée de cam");
+    expect(resolved[0].subtitle, "Sortie de ali");
+    expect(resolved[0].substituteId, "s1");
+    expect(resolved[1].title, "Passe de boa");
+    expect(resolved[1].goalId, "g1");
+    expect(resolved[3].title, "Titulaire : deo");
+  });
+
+  test("a goal saved with no passer and an own goal stay distinct", () {
+    final rows = buildLiveHistory(
+      goals: const [
+        StoredGoal(
+          id: "own",
+          scorerId: null,
+          passerId: null,
+          passerPending: false,
+          minute: 5,
+          createdAtMillis: 100,
+          updatedAtMillis: 100,
+        ),
+        StoredGoal(
+          id: "g2",
+          scorerId: "ali",
+          passerId: null,
+          passerPending: false,
+          minute: 8,
+          createdAtMillis: 200,
+          updatedAtMillis: 200,
+        ),
+      ],
+      subs: const [],
+      placements: const [],
+      name: (id) => id,
+    );
+
+    final own = rows.where((row) => row.goalId == "own").toList();
+    expect(own, hasLength(1));
+    expect(own.single.title, "Contre son camp");
+
+    final scored = rows.where((row) => row.goalId == "g2").toList();
+    expect(scored.map((row) => row.kind), [HistoryKind.passer, HistoryKind.goal]);
+    expect(scored.first.title, "Pas de passeur");
+  });
+
+  test("a format change is labelled and a bench return too", () {
+    final rows = buildLiveHistory(
+      goals: const [],
+      subs: const [],
+      placements: const [
+        StoredPlacement(
+          id: "fmt",
+          moves: [PlayerMove(playerId: "wing", fromSlot: 8, toSlot: null)],
+          sortMillis: 2,
+          minute: 1,
+          formatBefore: "grass",
+          formationBefore: "4-4-2",
+        ),
+        StoredPlacement(
+          id: "off",
+          moves: [PlayerMove(playerId: "ali", fromSlot: 3, toSlot: null)],
+          sortMillis: 1,
+          minute: null,
+        ),
+      ],
+      name: (id) => id,
+    );
+
+    expect(rows.first.title, "Changement de format");
+    expect(rows.last.title, "Banc : ali");
+  });
+}

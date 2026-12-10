@@ -1,29 +1,39 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility that Flutter provides. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:footrack_front/main.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
+import "package:footrack_front/pages/match/ui/pitch_board.dart";
 
 void main() {
-  testWidgets("Counter increments smoke test", (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const App());
+  testWidgets("a tap on a pitch player selects that player", (tester) async {
+    String? tapped;
+    final formation = formationFor(PitchFormat.futsal, "1-2-1");
 
-    // Verify that our counter starts at 0.
-    expect(find.text("0"), findsOneWidget);
-    expect(find.text("1"), findsNothing);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 480,
+            child: PitchBoard(
+              slots: slotsOf(formation),
+              playersBySlot: const {
+                1: PitchPlayer(id: "ali", name: "Hugo", goalkeeper: false),
+              },
+              onTapPlayer: (id) => tapped = id,
+              onDropOnPlayer: (_, __) {},
+              onDropOnSlot: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    expect(find.text("GB"), findsOneWidget);
+    expect(find.text("Hugo"), findsOneWidget);
+
+    await tester.tap(find.text("Hugo"));
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text("0"), findsNothing);
-    expect(find.text("1"), findsOneWidget);
+    expect(tapped, "ali");
   });
 }

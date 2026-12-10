@@ -18,6 +18,7 @@ import "package:footrack_front/models/goal.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
+import "package:footrack_front/pages/match/ui/live_lineup_tab.dart";
 import "package:footrack_front/pages/squad/ui/squad_screen.dart";
 import "package:footrack_front/utils/match_clock.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
@@ -29,11 +30,21 @@ class MatchScreen extends ConsumerStatefulWidget {
   ConsumerState<ConsumerStatefulWidget> createState() => _MatchScreenState();
 }
 
-class _MatchScreenState extends ConsumerState<MatchScreen> {
+class _MatchScreenState extends ConsumerState<MatchScreen>
+    with SingleTickerProviderStateMixin {
   final MatchClockController _clock = MatchClockController();
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+    WakelockPlus.enable();
+  }
 
   @override
   void dispose() {
+    _tabs.dispose();
     _clock.dispose();
     super.dispose();
   }
@@ -138,12 +149,6 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Future<bool> _onWillPop(bool pop, dynamic _) async {
     WakelockPlus.disable();
     return true;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WakelockPlus.enable();
   }
 
   @override
@@ -261,34 +266,63 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                       ],
                     ),
                   ),
-                  Expanded(
-                    child: EventsListPage(
-                      events: <PlayerEvent>[...goals, ...substitutes]
-                        ..sort(
-                          (a, b) => b.createdAt
-                              .compare(a.createdAt, nullIsFirst: true),
-                        )
-                        ..sort(
-                          (a, b) => b
-                              .getTime()
-                              .compare(a.getTime(), nullIsFirst: true),
-                        ),
-                      onEventLongPress: _editEvent,
-                    ),
+                  TabBar(
+                    controller: _tabs,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    tabs: const [
+                      Tab(text: "Match"),
+                      Tab(text: "Composition / live"),
+                    ],
                   ),
-                  MatchDashboard(
-                    match: match,
-                    onGoalClicked: _addGoal,
-                    onSubstituteClicked: _addSubstitute,
-                    onSquadClicked: _openSquad,
-                    onOpponentGoalClicked: () {
-                      _updateOpponentGoal(match.getScoreOpponent() + 1);
-                    },
-                    onOpponentGoalLongPress: () {
-                      _updateOpponentGoal(max(0, match.getScoreOpponent() - 1));
-                    },
-                    onStartClicked: () => _startOrPauseMatch(match),
-                    onStopClicked: () => _halfTimeOrStopMatch(match),
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabs,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        Column(
+                          children: [
+                            Expanded(
+                              child: EventsListPage(
+                                events: <PlayerEvent>[...goals, ...substitutes]
+                                  ..sort(
+                                    (a, b) => b.createdAt.compare(
+                                      a.createdAt,
+                                      nullIsFirst: true,
+                                    ),
+                                  )
+                                  ..sort(
+                                    (a, b) => b.getTime().compare(
+                                      a.getTime(),
+                                      nullIsFirst: true,
+                                    ),
+                                  ),
+                                onEventLongPress: _editEvent,
+                              ),
+                            ),
+                            MatchDashboard(
+                              match: match,
+                              onGoalClicked: _addGoal,
+                              onSubstituteClicked: _addSubstitute,
+                              onSquadClicked: _openSquad,
+                              onOpponentGoalClicked: () {
+                                _updateOpponentGoal(
+                                  match.getScoreOpponent() + 1,
+                                );
+                              },
+                              onOpponentGoalLongPress: () {
+                                _updateOpponentGoal(
+                                  max(0, match.getScoreOpponent() - 1),
+                                );
+                              },
+                              onStartClicked: () => _startOrPauseMatch(match),
+                              onStopClicked: () => _halfTimeOrStopMatch(match),
+                            ),
+                          ],
+                        ),
+                        LiveLineupTab(match: match),
+                      ],
+                    ),
                   ),
                 ],
               ),
