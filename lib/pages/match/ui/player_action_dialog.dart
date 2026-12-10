@@ -33,6 +33,8 @@ Future<PlayerAction?> showPlayerActions(
   required String? photoUrl,
   required PitchFormat format,
   bool allowRemove = false,
+  bool allowGoal = true,
+  bool allowFoul = true,
 }) {
   return showDialog<PlayerAction>(
     context: context,
@@ -42,6 +44,8 @@ Future<PlayerAction?> showPlayerActions(
         photoUrl: photoUrl,
         format: format,
         allowRemove: allowRemove,
+        allowGoal: allowGoal,
+        allowFoul: allowFoul,
       );
     },
   );
@@ -53,12 +57,16 @@ class _PlayerActionDialog extends StatelessWidget {
     required this.photoUrl,
     required this.format,
     required this.allowRemove,
+    required this.allowGoal,
+    required this.allowFoul,
   });
 
   final String name;
   final String? photoUrl;
   final PitchFormat format;
   final bool allowRemove;
+  final bool allowGoal;
+  final bool allowFoul;
 
   @override
   Widget build(BuildContext context) {
@@ -112,24 +120,28 @@ class _PlayerActionDialog extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: Spacing.xs),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.pop(context, const FoulAction()),
-              icon: const Icon(Icons.sports),
-              label: const Text("Faute"),
+          if (allowFoul) ...[
+            const SizedBox(height: Spacing.xs),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.pop(context, const FoulAction()),
+                icon: const Icon(Icons.sports),
+                label: const Text("Faute"),
+              ),
             ),
-          ),
-          const SizedBox(height: Spacing.s),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => Navigator.pop(context, const GoalAction()),
-              icon: const Icon(Icons.sports_soccer),
-              label: const Text("But"),
+          ],
+          if (allowGoal) ...[
+            const SizedBox(height: Spacing.s),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.pop(context, const GoalAction()),
+                icon: const Icon(Icons.sports_soccer),
+                label: const Text("But"),
+              ),
             ),
-          ),
+          ],
           if (allowRemove) ...[
             const SizedBox(height: Spacing.xs2),
             SizedBox(

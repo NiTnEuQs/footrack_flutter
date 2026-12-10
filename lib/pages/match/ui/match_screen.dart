@@ -57,10 +57,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
     WakelockPlus.enable();
+    ref.read(matchScreenOpenProvider.notifier).state = true;
   }
 
   @override
   void dispose() {
+    ref.read(matchScreenOpenProvider.notifier).state = false;
     _tabs.dispose();
     _clock.dispose();
     super.dispose();

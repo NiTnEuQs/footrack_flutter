@@ -93,6 +93,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   final Set<String> _servedSinBins = {};
   bool _busy = false;
   PitchOrientation? _orientationOverride;
+  final ValueNotifier<String?> _dropHint = ValueNotifier(null);
   StreamSubscription<Duration>? _clockTicks;
 
   @override
@@ -116,6 +117,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   @override
   void dispose() {
     _clockTicks?.cancel();
+    _dropHint.dispose();
     super.dispose();
   }
 
@@ -169,6 +171,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         cards: cardColors[playerId] ?? const [],
         goals: goalsOf(playerId),
         assists: assistsOf(playerId),
+        delegate: _isDelegate(squad, playerId),
       );
     });
 
@@ -186,6 +189,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             assists: assistsOf(player.player!.path),
             sentOff: sentOff.contains(player.player!.path),
             sinBinLabel: sinBinLabelOf(player.player!.path),
+            delegate: _isDelegate(squad, player.player!.path),
             benchMinutes: benchStintMinutes(
               onBench: true,
               sentOff: sentOff.contains(player.player!.path),
@@ -196,7 +200,10 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
                   _benchSinceOverride[player.player!.path] ?? player.benchSince,
             ),
           ),
-    ];
+    ]..sort((a, b) {
+        if (a.delegate != b.delegate) return a.delegate ? 1 : -1;
+        return a.name.compareTo(b.name);
+      });
 
     final history = buildLiveHistory(
       goals: [
@@ -274,6 +281,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
                         onDropOnPlayer: enabled ? _onDropOnPlayer : (_, __) {},
                         onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
                         onDragChanged: widget.onPlayerDragChanged,
+                        dropHint: _dropHint,
                       ),
                     ),
                     Positioned(
@@ -313,7 +321,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
                     _opponentGoalButton(
                       constraints: constraints,
                       marks: marks,
-                      orientation: orientation,
                       enabled: enabled && widget.onOpponentGoal != null,
                     ),
                     Positioned(
@@ -346,6 +353,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
               enabled ? (id) => _onTapPlayer(id, pending, bench: true) : null,
           onAddPlayer: enabled ? _addSquadPlayer : null,
           onDragChanged: widget.onPlayerDragChanged,
+          dropHint: _dropHint,
         ),
       ],
     );
@@ -378,14 +386,12 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
   Widget _opponentGoalButton({
     required BoxConstraints constraints,
     required List<PitchSlot> marks,
-    required PitchOrientation orientation,
     required bool enabled,
   }) {
     if (!marks.any((slot) => slot.goalkeeper)) return const SizedBox.shrink();
     final box = opponentGoalButtonBox(
       pitchWidth: constraints.maxWidth,
       pitchHeight: constraints.maxHeight,
-      orientation: orientation,
     );
     return Positioned(
       left: box.left,
@@ -468,11 +474,20 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     return season.getPitchFormat();
   }
 
+  bool _isDelegate(List<SquadPlayer> squad, String playerId) {
+    for (final squadPlayer in squad) {
+      if (squadPlayer.player?.path != playerId) continue;
+      return squadPlayer.getPlayer(ref).getRole() == PlayerRoleEnum.delegate;
+    }
+    return false;
+  }
+
   bool _isFieldPlayer(SquadPlayer squadPlayer, {required bool watch}) {
     final player = watch
         ? squadPlayer.getPlayer(ref)
         : ref.read(squadPlayer.playerProvider);
-    return player.getRole() == PlayerRoleEnum.player;
+    final role = player.getRole();
+    return role == PlayerRoleEnum.player || role == PlayerRoleEnum.delegate;
   }
 
   _LineupSheet _sheetOf(List<SquadPlayer> squad, PitchFormat format) {
@@ -889,6 +904,8 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
       photoUrl: _photoOf(playerId, squad),
       format: _format(watch: false),
       allowRemove: bench,
+      allowGoal: !bench,
+      allowFoul: !bench,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -1466,6 +1483,7 @@ class _BenchBar extends StatelessWidget {
     required this.onTapPlayer,
     required this.onAddPlayer,
     required this.onDragChanged,
+    required this.dropHint,
   });
 
   final List<PitchPlayer> players;
@@ -1475,6 +1493,7 @@ class _BenchBar extends StatelessWidget {
   final ValueChanged<String>? onTapPlayer;
   final VoidCallback? onAddPlayer;
   final ValueChanged<bool>? onDragChanged;
+  final ValueNotifier<String?> dropHint;
 
   @override
   Widget build(BuildContext context) {
@@ -1484,6 +1503,10 @@ class _BenchBar extends StatelessWidget {
         children: [
           DragTarget<String>(
             onWillAcceptWithDetails: (_) => enabled,
+            onMove: (_) => dropHint.value = "Banc",
+            onLeave: (_) {
+              if (dropHint.value == "Banc") dropHint.value = null;
+            },
             onAcceptWithDetails: (details) => onDropOnBench(details.data),
             builder: (context, candidate, rejected) {
               final hot = candidate.isNotEmpty;
@@ -1551,6 +1574,7 @@ class _BenchBar extends StatelessWidget {
                             ? null
                             : () => onTapPlayer!(player.id),
                         onDragChanged: onDragChanged,
+                        dropHint: dropHint,
                         onDrop: (draggedId) =>
                             onDropOnPlayer(draggedId, player.id),
                       );
@@ -1570,6 +1594,7 @@ class _BenchChip extends StatelessWidget {
     required this.onDrop,
     required this.onTap,
     required this.onDragChanged,
+    required this.dropHint,
   });
 
   final PitchPlayer player;
@@ -1577,12 +1602,18 @@ class _BenchChip extends StatelessWidget {
   final ValueChanged<String> onDrop;
   final VoidCallback? onTap;
   final ValueChanged<bool>? onDragChanged;
+  final ValueNotifier<String?> dropHint;
 
   @override
   Widget build(BuildContext context) {
+    final label = substitutionHint(player.name);
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) =>
           enabled && details.data != player.id,
+      onMove: (_) => dropHint.value = label,
+      onLeave: (_) {
+        if (dropHint.value == label) dropHint.value = null;
+      },
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
         return LongPressDraggable<String>(
@@ -1591,18 +1622,23 @@ class _BenchChip extends StatelessWidget {
           dragAnchorStrategy: feedbackAboveFinger,
           hapticFeedbackOnStart: true,
           onDragStarted: () => onDragChanged?.call(true),
-          onDragEnd: (_) => onDragChanged?.call(false),
-          feedback: _BenchLabel(player: player, lifting: true),
+          onDragEnd: (_) {
+            dropHint.value = null;
+            onDragChanged?.call(false);
+          },
+          feedback: ValueListenableBuilder<String?>(
+            valueListenable: dropHint,
+            builder: (context, hint, _) {
+              return _BenchLabel(player: player, lifting: true, hint: hint);
+            },
+          ),
           childWhenDragging: Opacity(
             opacity: 0.3,
             child: _BenchLabel(player: player),
           ),
           child: GestureDetector(
             onTap: onTap,
-            child: _BenchLabel(
-              player: player,
-              highlighted: candidate.isNotEmpty,
-            ),
+            child: _BenchLabel(player: player),
           ),
         );
       },
@@ -1613,13 +1649,13 @@ class _BenchChip extends StatelessWidget {
 class _BenchLabel extends StatelessWidget {
   const _BenchLabel({
     required this.player,
-    this.highlighted = false,
     this.lifting = false,
+    this.hint,
   });
 
   final PitchPlayer player;
-  final bool highlighted;
   final bool lifting;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
@@ -1636,16 +1672,17 @@ class _BenchLabel extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: highlighted
-              ? const Color(0xFF1565C0)
+          color: player.delegate
+              ? const Color(0xFFFFF8E1)
               : Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: sentOff
                 ? const Color(0xFFC62828)
-                : highlighted
-                    ? const Color(0xFF1565C0)
+                : player.delegate
+                    ? const Color(0xFFF9A825)
                     : Theme.of(context).dividerColor,
+            width: player.delegate ? 2 : 1,
           ),
           boxShadow: lifting
               ? const [
@@ -1657,15 +1694,36 @@ class _BenchLabel extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             PlayerPhoto(photoUrl: player.photoUrl, size: 22),
+            if (player.delegate)
+              const Text(
+                "Délégué",
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.1,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFF9A825),
+                ),
+              ),
+            if (hint != null)
+              Text(
+                hint!,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 10,
+                  height: 1.1,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             Text(
               shortPitchName(name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+              style: const TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 11,
                 height: 1.1,
-                color: highlighted ? Colors.white : null,
               ),
             ),
             if (player.goals > 0 || player.assists > 0)
@@ -1673,10 +1731,9 @@ class _BenchLabel extends StatelessWidget {
                 "${player.goals} but${player.goals > 1 ? "s" : ""} · ${player.assists} passe${player.assists > 1 ? "s" : ""}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 9,
                   height: 1.1,
-                  color: highlighted ? Colors.white : null,
                 ),
               ),
             if (sentOff)
@@ -1687,7 +1744,7 @@ class _BenchLabel extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 9,
                   height: 1.1,
-                  color: highlighted ? Colors.white : const Color(0xFFC62828),
+                  color: const Color(0xFFC62828),
                   fontWeight: FontWeight.w700,
                 ),
               )
@@ -1699,7 +1756,7 @@ class _BenchLabel extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10,
                   height: 1.1,
-                  color: highlighted ? Colors.white : const Color(0xFFF9A825),
+                  color: const Color(0xFFF9A825),
                   fontWeight: FontWeight.w700,
                 ),
               )
@@ -1708,10 +1765,9 @@ class _BenchLabel extends StatelessWidget {
                 "${player.benchMinutes}' sur le banc",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 9,
                   height: 1.1,
-                  color: highlighted ? Colors.white : null,
                 ),
               ),
           ],

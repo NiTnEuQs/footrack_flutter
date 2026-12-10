@@ -30,6 +30,7 @@ class PitchPlayer {
     this.sentOff = false,
     this.sinBinLabel,
     this.benchMinutes,
+    this.delegate = false,
   });
 
   final String id;
@@ -46,6 +47,19 @@ class PitchPlayer {
 
   /// Whole minutes of the current bench stint. Hidden for 0 is not applied here.
   final int? benchMinutes;
+
+  /// Staff member. The card is not the same as a player's.
+  final bool delegate;
+}
+
+String substitutionHint(String name) {
+  final trimmed = name.trim();
+  return "⇄ ${trimmed.isEmpty ? "Joueur" : trimmed}";
+}
+
+String slotHint({required bool goalkeeper, required int index}) {
+  if (goalkeeper) return "Poste GB";
+  return "Poste ${index + 1}";
 }
 
 String shortPitchName(String name) {
@@ -65,6 +79,7 @@ class PitchBoard extends StatelessWidget {
     required this.onDropOnSlot,
     this.highlightedPlayerId,
     this.onDragChanged,
+    this.dropHint,
     this.orientation = PitchOrientation.vertical,
   });
 
@@ -75,6 +90,7 @@ class PitchBoard extends StatelessWidget {
   final void Function(String draggedId, int slotIndex) onDropOnSlot;
   final String? highlightedPlayerId;
   final ValueChanged<bool>? onDragChanged;
+  final ValueNotifier<String?>? dropHint;
   final PitchOrientation orientation;
 
   static const double chipWidth = 72;
@@ -126,6 +142,7 @@ class PitchBoard extends StatelessWidget {
           ? _EmptySlot(
               slot: slot,
               onDrop: (draggedId) => onDropOnSlot(draggedId, slot.index),
+              dropHint: dropHint,
             )
           : _FieldPlayer(
               player: player,
@@ -133,6 +150,7 @@ class PitchBoard extends StatelessWidget {
               onTap: () => onTapPlayer(player.id),
               onDrop: (draggedId) => onDropOnPlayer(draggedId, player.id),
               onDragChanged: onDragChanged,
+              dropHint: dropHint,
             ),
     );
   }
@@ -145,6 +163,7 @@ class _FieldPlayer extends StatelessWidget {
     required this.onTap,
     required this.onDrop,
     required this.onDragChanged,
+    required this.dropHint,
   });
 
   final PitchPlayer player;
@@ -152,11 +171,15 @@ class _FieldPlayer extends StatelessWidget {
   final VoidCallback onTap;
   final ValueChanged<String> onDrop;
   final ValueChanged<bool>? onDragChanged;
+  final ValueNotifier<String?>? dropHint;
 
   @override
   Widget build(BuildContext context) {
+    final label = substitutionHint(player.name);
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) => details.data != player.id,
+      onMove: (_) => dropHint?.value = label,
+      onLeave: (_) => _clearHint(dropHint, label),
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
         return Draggable<String>(
@@ -164,19 +187,21 @@ class _FieldPlayer extends StatelessWidget {
           dragAnchorStrategy: feedbackAboveFinger,
           maxSimultaneousDrags: player.sentOff ? 0 : 1,
           onDragStarted: () => onDragChanged?.call(true),
-          onDragEnd: (_) => onDragChanged?.call(false),
-          feedback: _PlayerDisc(
+          onDragEnd: (_) {
+            dropHint?.value = null;
+            onDragChanged?.call(false);
+          },
+          feedback: _HintedDisc(
+            hint: dropHint,
             player: player,
             highlighted: highlighted,
-            lifting: true,
           ),
           childWhenDragging: const _GhostDisc(),
           child: GestureDetector(
             onTap: onTap,
             child: _PlayerDisc(
               player: player,
-              highlighted: highlighted || candidate.isNotEmpty,
-              hot: candidate.isNotEmpty,
+              highlighted: highlighted,
             ),
           ),
         );
@@ -189,18 +214,22 @@ class _EmptySlot extends StatelessWidget {
   const _EmptySlot({
     required this.slot,
     required this.onDrop,
+    required this.dropHint,
   });
 
   final PitchSlot slot;
   final ValueChanged<String> onDrop;
+  final ValueNotifier<String?>? dropHint;
 
   @override
   Widget build(BuildContext context) {
+    final label = slotHint(goalkeeper: slot.goalkeeper, index: slot.index);
     return DragTarget<String>(
       onWillAcceptWithDetails: (_) => true,
+      onMove: (_) => dropHint?.value = label,
+      onLeave: (_) => _clearHint(dropHint, label),
       onAcceptWithDetails: (details) => onDrop(details.data),
       builder: (context, candidate, rejected) {
-        final hot = candidate.isNotEmpty;
         return Center(
           child: SizedBox(
             width: 44,
@@ -208,11 +237,8 @@ class _EmptySlot extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: hot ? const Color(0xAAFFF59D) : const Color(0x22FFFFFF),
-                border: Border.all(
-                  color: hot ? const Color(0xFFF9A825) : Colors.white,
-                  width: hot ? 3 : 1,
-                ),
+                color: const Color(0x22FFFFFF),
+                border: Border.all(color: Colors.white),
               ),
               child: Center(
                 child: Text(
@@ -232,18 +258,54 @@ class _EmptySlot extends StatelessWidget {
   }
 }
 
+void _clearHint(ValueNotifier<String?>? hint, String label) {
+  if (hint?.value == label) hint?.value = null;
+}
+
+class _HintedDisc extends StatelessWidget {
+  const _HintedDisc({
+    required this.hint,
+    required this.player,
+    required this.highlighted,
+  });
+
+  final ValueNotifier<String?>? hint;
+  final PitchPlayer player;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = hint;
+    if (listenable == null) {
+      return _PlayerDisc(
+          player: player, highlighted: highlighted, lifting: true);
+    }
+    return ValueListenableBuilder<String?>(
+      valueListenable: listenable,
+      builder: (context, value, _) {
+        return _PlayerDisc(
+          player: player,
+          highlighted: highlighted,
+          lifting: true,
+          hint: value,
+        );
+      },
+    );
+  }
+}
+
 class _PlayerDisc extends StatelessWidget {
   const _PlayerDisc({
     required this.player,
     required this.highlighted,
-    this.hot = false,
     this.lifting = false,
+    this.hint,
   });
 
   final PitchPlayer player;
   final bool highlighted;
-  final bool hot;
   final bool lifting;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
@@ -260,32 +322,24 @@ class _PlayerDisc extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: hot
+                    color: player.delegate
                         ? const Color(0xFFF9A825)
                         : highlighted
                             ? const Color(0xFF1565C0)
                             : (goalkeeper
                                 ? const Color(0xFFF9A825)
                                 : Colors.white),
-                    width: hot || highlighted ? 4 : 2,
+                    width: highlighted || player.delegate ? 3 : 2,
                   ),
-                  boxShadow: hot
+                  boxShadow: lifting
                       ? const [
                           BoxShadow(
-                            color: Color(0xCCF9A825),
-                            blurRadius: 12,
-                            spreadRadius: 2,
+                            color: Color(0x66000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
                           ),
                         ]
-                      : lifting
-                          ? const [
-                              BoxShadow(
-                                color: Color(0x66000000),
-                                blurRadius: 8,
-                                offset: Offset(0, 3),
-                              ),
-                            ]
-                          : null,
+                      : null,
                 ),
                 child: PlayerPhoto(
                   photoUrl: player.photoUrl,
@@ -295,6 +349,16 @@ class _PlayerDisc extends StatelessWidget {
                       : const Color(0xFF37474F),
                 ),
               ),
+              if (player.delegate)
+                const Positioned(
+                  right: -4,
+                  bottom: -2,
+                  child: Icon(
+                    Icons.shield,
+                    size: 14,
+                    color: Color(0xFFF9A825),
+                  ),
+                ),
               if (player.cards.isNotEmpty)
                 Positioned(
                   right: -4,
@@ -341,6 +405,21 @@ class _PlayerDisc extends StatelessWidget {
               ],
             ),
           ),
+          if (hint != null)
+            Text(
+              hint!,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                height: 1.05,
+                shadows: [
+                  Shadow(color: Color(0xCC000000), blurRadius: 4),
+                ],
+              ),
+            ),
         ],
       ),
     );

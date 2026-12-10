@@ -36,7 +36,9 @@ class _MatchElapsedClockState extends State<MatchElapsedClock> {
   @override
   void didUpdateWidget(MatchElapsedClock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.status != widget.status || oldWidget.baseSeconds != widget.baseSeconds || oldWidget.segmentStartedAt != widget.segmentStartedAt) {
+    if (oldWidget.status != widget.status ||
+        oldWidget.baseSeconds != widget.baseSeconds ||
+        oldWidget.segmentStartedAt != widget.segmentStartedAt) {
       _sync();
     }
   }
@@ -57,7 +59,14 @@ class _MatchElapsedClockState extends State<MatchElapsedClock> {
       builder: (context, snapshot) {
         final ticking = widget.controller.isRunning ? snapshot.data : null;
         final shown = ticking ?? widget.controller.current;
-        return Text(formatMatchElapsed(shown));
+        final running = widget.status.runsClock;
+        return Text(
+          formatMatchElapsed(shown),
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: running ? Colors.red : null,
+                fontWeight: FontWeight.w700,
+              ),
+        );
       },
     );
   }

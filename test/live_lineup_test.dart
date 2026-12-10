@@ -774,32 +774,14 @@ void main() {
     expect(PitchFormat.grass.halfLengthMinutes, 45);
   });
 
-  test("the opponent goal button stays inside the pitch in every view", () {
+  test("the opponent goal button stays at the bottom left", () {
     const width = 320.0;
     const height = 480.0;
-    for (final orientation in PitchOrientation.values) {
-      final box = opponentGoalButtonBox(
-        pitchWidth: width,
-        pitchHeight: height,
-        orientation: orientation,
-      );
-      expect(box.width, greaterThan(box.height));
-      expect(box.left, greaterThanOrEqualTo(0));
-      expect(box.top, greaterThanOrEqualTo(0));
-      expect(box.left + box.width, lessThanOrEqualTo(width));
-      expect(box.top + box.height, lessThanOrEqualTo(height));
-    }
-
-    final inverted = opponentGoalButtonBox(
-      pitchWidth: width,
-      pitchHeight: height,
-      orientation: PitchOrientation.verticalInverted,
-    );
-    final keeper =
-        orientPitchPoint(0.5, 0.88, PitchOrientation.verticalInverted);
-    expect(
-      inverted.top + inverted.height / 2,
-      lessThan(keeper.y * height),
-    );
+    final box = opponentGoalButtonBox(pitchWidth: width, pitchHeight: height);
+    expect(box.left, 6);
+    expect(box.top, height - box.height - 6);
+    expect(box.width, greaterThan(box.height));
+    expect(box.left + box.width, lessThanOrEqualTo(width));
+    expect(box.top + box.height, lessThanOrEqualTo(height));
   });
 }

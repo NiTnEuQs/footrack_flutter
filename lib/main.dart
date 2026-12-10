@@ -3,6 +3,7 @@ import "package:flamingo/flamingo.dart";
 import "package:flutter/material.dart";
 import "package:flutter_localizations/flutter_localizations.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:footrack_front/components/live_match_banner.dart";
 import "package:footrack_front/core/ui/themes/footrack_themes.dart";
 import "package:footrack_front/firebase_options.dart";
 import "package:footrack_front/pages/loading/ui/loading_screen.dart";
@@ -22,12 +23,23 @@ void main() async {
 class App extends StatelessWidget {
   const App({super.key});
 
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigatorKey,
       title: "Footrack",
       theme: themeLight,
       darkTheme: themeDark,
+      builder: (context, child) {
+        return Column(
+          children: [
+            LiveMatchBanner(navigatorKey: navigatorKey),
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        );
+      },
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
