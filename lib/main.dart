@@ -35,11 +35,9 @@ class App extends StatelessWidget {
       theme: themeLight,
       darkTheme: themeDark,
       builder: (context, child) {
-        return Column(
-          children: [
-            LiveMatchBanner(navigatorKey: navigatorKey),
-            Expanded(child: child ?? const SizedBox.shrink()),
-          ],
+        return LiveMatchBanner(
+          navigatorKey: navigatorKey,
+          child: child ?? const SizedBox.shrink(),
         );
       },
       localizationsDelegates: const [

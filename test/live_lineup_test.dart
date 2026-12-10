@@ -486,6 +486,54 @@ void main() {
     expect(ontoStarter, isA<IgnoredDrop>());
   });
 
+  test("a sending-off blocks the empty slot until the card is undone", () {
+    const cards = [
+      StoredCard(
+        id: "c1",
+        playerId: "ali",
+        color: CardColor.red,
+        minute: 12,
+        createdAtMillis: 1,
+        sentOff: true,
+        slotBefore: 3,
+      ),
+      StoredCard(
+        id: "c2",
+        playerId: "boa",
+        color: CardColor.yellow,
+        minute: 8,
+        createdAtMillis: 2,
+        sentOff: false,
+        sinBin: true,
+        slotBefore: 2,
+      ),
+    ];
+    expect(blockedSlotIndexes(cards), {3});
+
+    final refused = planDropOnSlot(
+      slots: const {"gk": 0},
+      draggedId: "cam",
+      slotIndex: 3,
+      fieldSize: 5,
+      blockedSlots: blockedSlotIndexes(cards),
+    );
+    expect(refused, isA<IgnoredDrop>());
+
+    final elsewhere = planDropOnSlot(
+      slots: const {"gk": 0},
+      draggedId: "cam",
+      slotIndex: 2,
+      fieldSize: 5,
+      blockedSlots: blockedSlotIndexes(cards),
+    );
+    expect(elsewhere, isA<PlacementDrop>());
+    final counted =
+        countCards(const [CardColor.blue, CardColor.yellow, CardColor.red]);
+    expect(counted.blue, 1);
+    expect(counted.yellow, 1);
+    expect(counted.red, 1);
+  });
+
   test("fouls are counted per player and for the team", () {
     const fouls = [
       StoredFoul(id: "f1", playerId: "ali", minute: 4, createdAtMillis: 1),

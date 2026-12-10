@@ -35,6 +35,12 @@ Future<PlayerAction?> showPlayerActions(
   bool allowRemove = false,
   bool allowGoal = true,
   bool allowFoul = true,
+  int goals = 0,
+  int assists = 0,
+  int fouls = 0,
+  int blueCards = 0,
+  int yellowCards = 0,
+  int redCards = 0,
 }) {
   return showDialog<PlayerAction>(
     context: context,
@@ -46,9 +52,19 @@ Future<PlayerAction?> showPlayerActions(
         allowRemove: allowRemove,
         allowGoal: allowGoal,
         allowFoul: allowFoul,
+        goals: goals,
+        assists: assists,
+        fouls: fouls,
+        blueCards: blueCards,
+        yellowCards: yellowCards,
+        redCards: redCards,
       );
     },
   );
+}
+
+String _countLabel(int count, String one, String many) {
+  return "$count ${count > 1 ? many : one}";
 }
 
 class _PlayerActionDialog extends StatelessWidget {
@@ -59,6 +75,12 @@ class _PlayerActionDialog extends StatelessWidget {
     required this.allowRemove,
     required this.allowGoal,
     required this.allowFoul,
+    required this.goals,
+    required this.assists,
+    required this.fouls,
+    required this.blueCards,
+    required this.yellowCards,
+    required this.redCards,
   });
 
   final String name;
@@ -67,6 +89,12 @@ class _PlayerActionDialog extends StatelessWidget {
   final bool allowRemove;
   final bool allowGoal;
   final bool allowFoul;
+  final int goals;
+  final int assists;
+  final int fouls;
+  final int blueCards;
+  final int yellowCards;
+  final int redCards;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +110,22 @@ class _PlayerActionDialog extends StatelessWidget {
             label,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: Spacing.xs2),
+          Text(
+            "${_countLabel(goals, "but", "buts")} · ${_countLabel(assists, "passe", "passes")} · ${_countLabel(fouls, "faute", "fautes")}",
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Text(
+            [
+              if (format == PitchFormat.futsal)
+                _countLabel(blueCards, "bleu", "bleus"),
+              _countLabel(yellowCards, "jaune", "jaunes"),
+              _countLabel(redCards, "rouge", "rouges"),
+            ].join(" · "),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: Spacing.s),
           Align(

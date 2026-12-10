@@ -14,9 +14,14 @@ import "package:footrack_front/utils/match_clock.dart";
 /// is underway (playing, timeout, half time or the second half). Several matches open
 /// a picker.
 class LiveMatchBanner extends ConsumerStatefulWidget {
-  const LiveMatchBanner({super.key, required this.navigatorKey});
+  const LiveMatchBanner({
+    super.key,
+    required this.navigatorKey,
+    required this.child,
+  });
 
   final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
 
   @override
   ConsumerState<LiveMatchBanner> createState() => _LiveMatchBannerState();
@@ -49,41 +54,54 @@ class _LiveMatchBannerState extends ConsumerState<LiveMatchBanner> {
     return ValueListenableBuilder<bool>(
       valueListenable: matchRouteObserver.onMatch,
       builder: (context, onMatch, _) {
-        if (onMatch || underway.isEmpty) return const SizedBox.shrink();
-        return Material(
-          color: const Color(0xFFC62828),
-          child: SafeArea(
-            bottom: false,
-            child: InkWell(
-              onTap: () => _open(underway, names),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.sports_soccer,
-                      color: Colors.white,
-                      size: 18,
+        if (onMatch || underway.isEmpty) return widget.child;
+        return Column(
+          children: [
+            Material(
+              color: const Color(0xFFC62828),
+              child: SafeArea(
+                bottom: false,
+                child: InkWell(
+                  onTap: () => _open(underway, names),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.sports_soccer,
                           color: Colors.white,
-                          fontWeight: FontWeight.w700,
+                          size: 18,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, color: Colors.white),
+                      ],
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.white),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: widget.child,
+              ),
+            ),
+          ],
         );
       },
     );

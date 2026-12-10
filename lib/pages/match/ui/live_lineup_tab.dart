@@ -143,11 +143,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     }
 
     String nameOf(String playerId) => _nameOf(playerId, squad, goals, subs);
-    int goalsOf(String playerId) =>
-        goals.where((goal) => goal.scorer?.path == playerId).length;
-    int assistsOf(String playerId) => goals
-        .where((goal) => !goal.passerPending && goal.passer?.path == playerId)
-        .length;
     String? sinBinLabelOf(String playerId) {
       if (sentOff.contains(playerId)) return null;
       final card = _activeSinBin(cards, playerId, elapsed);
@@ -169,8 +164,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         goalkeeper: slot == 0,
         photoUrl: _photoOf(playerId, squad),
         cards: cardColors[playerId] ?? const [],
-        goals: goalsOf(playerId),
-        assists: assistsOf(playerId),
         delegate: _isDelegate(squad, playerId),
       );
     });
@@ -185,8 +178,6 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
             goalkeeper: false,
             photoUrl: _photoOf(player.player!.path, squad),
             cards: cardColors[player.player!.path] ?? const [],
-            goals: goalsOf(player.player!.path),
-            assists: assistsOf(player.player!.path),
             sentOff: sentOff.contains(player.player!.path),
             sinBinLabel: sinBinLabelOf(player.player!.path),
             delegate: _isDelegate(squad, player.player!.path),
@@ -282,6 +273,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
                         onDropOnSlot: enabled ? _onDropOnSlot : (_, __) {},
                         onDragChanged: widget.onPlayerDragChanged,
                         dropHint: _dropHint,
+                        blockedSlots: blockedSlotIndexes(cards),
                       ),
                     ),
                     Positioned(
@@ -886,6 +878,10 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     };
   }
 
+  Set<int> _blockedSlots() {
+    return blockedSlotIndexes(_mergedCards(_cardDocs(watch: false)));
+  }
+
   Future<void> _onTapPlayer(
     String playerId,
     Goal? pending, {
@@ -898,14 +894,27 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
     }
     if (!bench && _lockedIds().contains(playerId)) return;
     final squad = _squad(watch: false);
+    final goals = _goals(watch: false);
+    final fouls = _mergedFouls(_foulDocs(watch: false));
+    final cards = _mergedCards(_cardDocs(watch: false));
+    final cardColors = colorsOf(cards, playerId);
+    final counted = countCards(cardColors);
     final action = await showPlayerActions(
       context,
-      name: _nameOf(playerId, squad, _goals(watch: false), _subs(watch: false)),
+      name: _nameOf(playerId, squad, goals, _subs(watch: false)),
       photoUrl: _photoOf(playerId, squad),
       format: _format(watch: false),
       allowRemove: bench,
       allowGoal: !bench,
       allowFoul: !bench,
+      goals: goals.where((goal) => goal.scorer?.path == playerId).length,
+      assists: goals
+          .where((goal) => !goal.passerPending && goal.passer?.path == playerId)
+          .length,
+      fouls: fouls.where((foul) => foul.playerId == playerId).length,
+      blueCards: counted.blue,
+      yellowCards: counted.yellow,
+      redCards: counted.red,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -958,6 +967,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         draggedId: draggedId,
         targetId: targetId,
         lockedIds: _lockedIds(),
+        blockedSlots: _blockedSlots(),
       ),
     );
   }
@@ -972,6 +982,7 @@ class _LiveLineupTabState extends ConsumerState<LiveLineupTab>
         slotIndex: slotIndex,
         fieldSize: sheet.formation.playersOnField,
         lockedIds: _lockedIds(),
+        blockedSlots: _blockedSlots(),
       ),
     );
   }
@@ -1672,17 +1683,12 @@ class _BenchLabel extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: player.delegate
-              ? const Color(0xFFFFF8E1)
-              : Theme.of(context).colorScheme.surface,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: sentOff
                 ? const Color(0xFFC62828)
-                : player.delegate
-                    ? const Color(0xFFF9A825)
-                    : Theme.of(context).dividerColor,
-            width: player.delegate ? 2 : 1,
+                : Theme.of(context).dividerColor,
           ),
           boxShadow: lifting
               ? const [
@@ -1695,14 +1701,22 @@ class _BenchLabel extends StatelessWidget {
           children: [
             PlayerPhoto(photoUrl: player.photoUrl, size: 22),
             if (player.delegate)
-              const Text(
-                "Délégué",
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 9,
-                  height: 1.1,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFF9A825),
+              Container(
+                margin: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  "Délégué",
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 9,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                    color: Theme.of(context).colorScheme.onSecondaryContainer,
+                  ),
                 ),
               ),
             if (hint != null)
@@ -1726,16 +1740,6 @@ class _BenchLabel extends StatelessWidget {
                 height: 1.1,
               ),
             ),
-            if (player.goals > 0 || player.assists > 0)
-              Text(
-                "${player.goals} but${player.goals > 1 ? "s" : ""} · ${player.assists} passe${player.assists > 1 ? "s" : ""}",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 9,
-                  height: 1.1,
-                ),
-              ),
             if (sentOff)
               Text(
                 "Expulsé",

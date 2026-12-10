@@ -77,10 +77,11 @@ class _MatchLine extends StatelessWidget {
     for (final plot in plots) {
       if (plot.value > peak) peak = plot.value;
     }
+    final step = chartTickStep(peak);
     return LineChart(
       LineChartData(
         minY: 0,
-        maxY: peak <= 0 ? 1 : peak * 1.2,
+        maxY: chartAxisMax(peak),
         lineBarsData: [
           LineChartBarData(
             spots: [
@@ -102,15 +103,28 @@ class _MatchLine extends StatelessWidget {
           rightTitles: const AxisTitles(
             sideTitles: SideTitles(showTitles: false),
           ),
-          leftTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: true, reservedSize: 28),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 44,
+              interval: step,
+              getTitlesWidget: (value, _) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    chartTickLabel(value),
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                );
+              },
+            ),
           ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
               interval: 1,
               reservedSize: 28,
-              getTitlesWidget: (value, meta) {
+              getTitlesWidget: (value, _) {
                 final index = value.toInt();
                 if (index < 0 || index >= plots.length) {
                   return const SizedBox.shrink();
@@ -138,7 +152,7 @@ class _MatchLine extends StatelessWidget {
               return [
                 for (final spot in spots)
                   LineTooltipItem(
-                    "${plots[spot.x.toInt()].label}\n${plots[spot.x.toInt()].value}",
+                    "${plots[spot.x.toInt()].label}\n${chartTickLabel(plots[spot.x.toInt()].value)}",
                     const TextStyle(color: Colors.white, fontSize: 12),
                   ),
               ];

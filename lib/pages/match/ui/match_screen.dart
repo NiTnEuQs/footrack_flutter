@@ -28,6 +28,7 @@ import "package:footrack_front/models/match_foul.dart";
 import "package:footrack_front/models/opponent_goal.dart";
 import "package:footrack_front/models/player_event.dart";
 import "package:footrack_front/models/substitute.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
 import "package:footrack_front/pages/match/domain/live_history.dart";
 import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/ui/live_lineup_tab.dart";
@@ -218,7 +219,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
             ref.read(seasonChoseProvider).getPitchFormat().halfLengthMinutes,
       ),
     );
-    _clock.sync(next, stored);
+    _clock.sync(
+      next,
+      stored,
+      holdStored: next == MatchStatusEnum.finished,
+    );
 
     final seconds = _clock.current.inSeconds;
     final anchor = _clock.segmentStartedAt;
@@ -665,12 +670,16 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
 
   Widget _matchTimeLabel(Match match, {TextStyle? textStyle}) {
     final status = match.getStatus();
-    if (status == MatchStatusEnum.halfTime) {
+    if (status == MatchStatusEnum.halfTime ||
+        status == MatchStatusEnum.finished) {
       final style = textStyle ??
           Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               );
-      return Text("Mi-temps", style: style);
+      return Text(
+        status == MatchStatusEnum.finished ? "Match terminé" : "Mi-temps",
+        style: style,
+      );
     }
     if (status != MatchStatusEnum.none) {
       return MatchElapsedClock(
@@ -991,7 +1000,7 @@ class _BarButton extends StatelessWidget {
   }
 }
 
-enum _SummaryColumn { player, goals, assists, fouls, cards }
+enum _SummaryColumn { player, goals, assists, fouls, blue, yellow, red }
 
 class _SummaryRow {
   const _SummaryRow({
@@ -1000,7 +1009,9 @@ class _SummaryRow {
     required this.goals,
     required this.assists,
     required this.fouls,
-    required this.cards,
+    required this.blue,
+    required this.yellow,
+    required this.red,
   });
 
   final String name;
@@ -1008,7 +1019,9 @@ class _SummaryRow {
   final int goals;
   final int assists;
   final int fouls;
-  final int cards;
+  final int blue;
+  final int yellow;
+  final int red;
 
   int valueOf(_SummaryColumn column) {
     switch (column) {
@@ -1020,8 +1033,12 @@ class _SummaryRow {
         return assists;
       case _SummaryColumn.fouls:
         return fouls;
-      case _SummaryColumn.cards:
-        return cards;
+      case _SummaryColumn.blue:
+        return blue;
+      case _SummaryColumn.yellow:
+        return yellow;
+      case _SummaryColumn.red:
+        return red;
     }
   }
 }
@@ -1045,6 +1062,17 @@ class _MatchSummaryState extends ConsumerState<_MatchSummary> {
     final goals = match.getGoals(ref);
     final fouls = match.getFouls(ref);
     final cards = match.getCards(ref);
+    final futsal =
+        ref.watch(seasonChoseProvider).getPitchFormat() == PitchFormat.futsal;
+    final columns = <_SummaryColumn>[
+      _SummaryColumn.player,
+      _SummaryColumn.goals,
+      _SummaryColumn.assists,
+      _SummaryColumn.fouls,
+      if (futsal) _SummaryColumn.blue,
+      _SummaryColumn.yellow,
+      _SummaryColumn.red,
+    ];
     final rows = match
         .getSquad(ref)
         .where(
@@ -1053,6 +1081,11 @@ class _MatchSummaryState extends ConsumerState<_MatchSummary> {
         .map((squadPlayer) {
       final player = squadPlayer.getPlayer(ref);
       final path = squadPlayer.player?.path;
+      final ownCards = countCards([
+        for (final card in cards)
+          if (card.player?.path == path)
+            if (cardColorFromStorage(card.color) case final color?) color,
+      ]);
       return _SummaryRow(
         name: player.getName(defaultValue: "Joueur"),
         photoUrl: player.getPhotoUrl(),
@@ -1061,7 +1094,9 @@ class _MatchSummaryState extends ConsumerState<_MatchSummary> {
             .where((goal) => !goal.passerPending && goal.passer?.path == path)
             .length,
         fouls: fouls.where((foul) => foul.player?.path == path).length,
-        cards: cards.where((card) => card.player?.path == path).length,
+        blue: ownCards.blue,
+        yellow: ownCards.yellow,
+        red: ownCards.red,
       );
     }).toList();
     rows.sort((a, b) {
@@ -1080,57 +1115,96 @@ class _MatchSummaryState extends ConsumerState<_MatchSummary> {
         ),
       );
     }
+    final statColumns = columns.sublist(1);
+    final sortingPlayer = _column == _SummaryColumn.player;
+    final statSort = statColumns.indexOf(_column);
     return SingleChildScrollView(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          sortColumnIndex: _column.index,
-          sortAscending: _ascending,
-          headingRowHeight: 40,
-          dataRowMinHeight: 48,
-          dataRowMaxHeight: 56,
-          columns: [
-            for (final column in _SummaryColumn.values)
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DataTable(
+            showCheckboxColumn: false,
+            sortColumnIndex: sortingPlayer ? 0 : null,
+            sortAscending: _ascending,
+            headingRowHeight: 40,
+            dataRowMinHeight: 56,
+            dataRowMaxHeight: 56,
+            horizontalMargin: 12,
+            columnSpacing: 12,
+            columns: [
               DataColumn(
-                label: Text(_columnLabel(column)),
-                numeric: column != _SummaryColumn.player,
-                onSort: (index, ascending) {
+                label: const Text("Joueur"),
+                onSort: (_, ascending) {
                   setState(() {
-                    _column = _SummaryColumn.values[index];
+                    _column = _SummaryColumn.player;
                     _ascending = ascending;
                   });
                 },
               ),
-          ],
-          rows: [
-            for (final row in rows)
-              DataRow(
-                cells: [
-                  DataCell(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PlayerPhoto(photoUrl: row.photoUrl, size: 32),
-                        const SizedBox(width: Spacing.xs),
-                        SizedBox(
-                          width: 120,
-                          child: Text(
-                            row.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+            ],
+            rows: [
+              for (final row in rows)
+                DataRow(
+                  cells: [
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PlayerPhoto(photoUrl: row.photoUrl, size: 32),
+                          const SizedBox(width: Spacing.xs),
+                          SizedBox(
+                            width: 120,
+                            child: Text(
+                              row.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                showCheckboxColumn: false,
+                sortColumnIndex: statSort < 0 ? null : statSort,
+                sortAscending: _ascending,
+                headingRowHeight: 40,
+                dataRowMinHeight: 56,
+                dataRowMaxHeight: 56,
+                horizontalMargin: 12,
+                columnSpacing: 16,
+                columns: [
+                  for (final column in statColumns)
+                    DataColumn(
+                      label: Text(_columnLabel(column)),
+                      numeric: true,
+                      onSort: (index, ascending) {
+                        setState(() {
+                          _column = statColumns[index];
+                          _ascending = ascending;
+                        });
+                      },
+                    ),
+                ],
+                rows: [
+                  for (final row in rows)
+                    DataRow(
+                      cells: [
+                        for (final column in statColumns)
+                          DataCell(Text("${row.valueOf(column)}")),
                       ],
                     ),
-                  ),
-                  DataCell(Text("${row.goals}")),
-                  DataCell(Text("${row.assists}")),
-                  DataCell(Text("${row.fouls}")),
-                  DataCell(Text("${row.cards}")),
                 ],
               ),
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1146,7 +1220,11 @@ String _columnLabel(_SummaryColumn column) {
       return "Passes";
     case _SummaryColumn.fouls:
       return "Fautes";
-    case _SummaryColumn.cards:
-      return "Cartons";
+    case _SummaryColumn.blue:
+      return "Bleus";
+    case _SummaryColumn.yellow:
+      return "Jaunes";
+    case _SummaryColumn.red:
+      return "Rouges";
   }
 }

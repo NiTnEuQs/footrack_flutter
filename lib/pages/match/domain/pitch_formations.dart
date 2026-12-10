@@ -33,6 +33,9 @@ extension PitchFormatDetails on PitchFormat {
     }
   }
 
+  /// Clock when the match is stopped at full time: two halves.
+  int get fullLengthMinutes => halfLengthMinutes * 2;
+
   String get label {
     switch (this) {
       case PitchFormat.futsal:

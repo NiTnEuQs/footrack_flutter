@@ -25,8 +25,6 @@ class PitchPlayer {
     required this.goalkeeper,
     this.photoUrl,
     this.cards = const [],
-    this.goals = 0,
-    this.assists = 0,
     this.sentOff = false,
     this.sinBinLabel,
     this.benchMinutes,
@@ -38,8 +36,6 @@ class PitchPlayer {
   final bool goalkeeper;
   final String? photoUrl;
   final List<CardColor> cards;
-  final int goals;
-  final int assists;
   final bool sentOff;
 
   /// Countdown such as `1:20` while a two-minute exclusion is running.
@@ -81,6 +77,7 @@ class PitchBoard extends StatelessWidget {
     this.onDragChanged,
     this.dropHint,
     this.orientation = PitchOrientation.vertical,
+    this.blockedSlots = const {},
   });
 
   final List<PitchSlot> slots;
@@ -92,6 +89,9 @@ class PitchBoard extends StatelessWidget {
   final ValueChanged<bool>? onDragChanged;
   final ValueNotifier<String?>? dropHint;
   final PitchOrientation orientation;
+
+  /// Empty marks a sending-off left behind. A drop on one is refused.
+  final Set<int> blockedSlots;
 
   static const double chipWidth = 72;
   static const double chipHeight = 84;
@@ -133,6 +133,7 @@ class PitchBoard extends StatelessWidget {
     final top =
         (point.y * height - chipHeight / 2).clamp(0.0, height - chipHeight);
     final player = playersBySlot[slot.index];
+    final blocked = player == null && blockedSlots.contains(slot.index);
     return Positioned(
       left: left,
       top: top,
@@ -141,6 +142,7 @@ class PitchBoard extends StatelessWidget {
       child: player == null
           ? _EmptySlot(
               slot: slot,
+              blocked: blocked,
               onDrop: (draggedId) => onDropOnSlot(draggedId, slot.index),
               dropHint: dropHint,
             )
@@ -215,45 +217,69 @@ class _FieldPlayer extends StatelessWidget {
 class _EmptySlot extends StatelessWidget {
   const _EmptySlot({
     required this.slot,
+    required this.blocked,
     required this.onDrop,
     required this.dropHint,
   });
 
   final PitchSlot slot;
+  final bool blocked;
   final ValueChanged<String> onDrop;
   final ValueNotifier<String?>? dropHint;
 
   @override
   Widget build(BuildContext context) {
-    final label = slotHint(goalkeeper: slot.goalkeeper, index: slot.index);
+    final label = blocked
+        ? "Poste bloqué"
+        : slotHint(goalkeeper: slot.goalkeeper, index: slot.index);
     return DragTarget<String>(
-      onWillAcceptWithDetails: (_) => true,
+      onWillAcceptWithDetails: (_) => !blocked,
       onMove: (_) => dropHint?.value = label,
       onLeave: (_) => _clearHint(dropHint, label),
-      onAcceptWithDetails: (details) => onDrop(details.data),
+      onAcceptWithDetails: (details) {
+        if (!blocked) onDrop(details.data);
+      },
       builder: (context, candidate, rejected) {
-        final hot = candidate.isNotEmpty;
+        final hot = !blocked && candidate.isNotEmpty;
         return Center(
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: hot ? const Color(0xAAFFF59D) : const Color(0x22FFFFFF),
-                border: Border.all(
-                  color: hot ? const Color(0xFFF9A825) : Colors.white,
-                  width: hot ? 3 : 1,
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  slot.goalkeeper ? "GB" : "",
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+          child: Semantics(
+            label: blocked ? "poste bloqué" : label,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: blocked
+                      ? const Color(0x66C62828)
+                      : hot
+                          ? const Color(0xAAFFF59D)
+                          : const Color(0x22FFFFFF),
+                  border: Border.all(
+                    color: blocked
+                        ? const Color(0xFFC62828)
+                        : hot
+                            ? const Color(0xFFF9A825)
+                            : Colors.white,
+                    width: blocked || hot ? 3 : 1,
                   ),
+                ),
+                child: Center(
+                  child: blocked
+                      ? const Icon(
+                          Icons.block,
+                          key: ValueKey("blocked-slot"),
+                          color: Colors.white,
+                          size: 22,
+                        )
+                      : Text(
+                          slot.goalkeeper ? "GB" : "",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -387,28 +413,6 @@ class _PlayerDisc extends StatelessWidget {
                   top: -2,
                   child: _CardMarks(colors: player.cards),
                 ),
-              if (player.goals > 0)
-                Positioned(
-                  left: -4,
-                  bottom: -2,
-                  child: _CountBadge(
-                    countKey: "goals-${player.goals}",
-                    count: player.goals,
-                    semantics: "buts ${player.goals}",
-                    color: const Color(0xFF2E7D32),
-                  ),
-                ),
-              if (player.assists > 0)
-                Positioned(
-                  left: player.goals > 0 ? 12 : -4,
-                  bottom: -2,
-                  child: _CountBadge(
-                    countKey: "assists-${player.assists}",
-                    count: player.assists,
-                    semantics: "passes ${player.assists}",
-                    color: const Color(0xFF1565C0),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 2),
@@ -486,45 +490,6 @@ Color _cardPaint(CardColor color) {
       return const Color(0xFFF9A825);
     case CardColor.red:
       return const Color(0xFFC62828);
-  }
-}
-
-class _CountBadge extends StatelessWidget {
-  const _CountBadge({
-    required this.countKey,
-    required this.count,
-    required this.semantics,
-    required this.color,
-  });
-
-  final String countKey;
-  final int count;
-  final String semantics;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: semantics,
-      child: Container(
-        key: ValueKey(countKey),
-        width: 16,
-        height: 16,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-        ),
-        child: Text(
-          "$count",
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 9,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
   }
 }
 

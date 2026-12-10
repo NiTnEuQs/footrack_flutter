@@ -197,6 +197,7 @@ DropPlan planDropOnPlayer({
   required String draggedId,
   required String targetId,
   Set<String> lockedIds = const {},
+  Set<int> blockedSlots = const {},
 }) {
   if (lockedIds.contains(draggedId) || lockedIds.contains(targetId)) {
     return const IgnoredDrop();
@@ -204,6 +205,12 @@ DropPlan planDropOnPlayer({
   if (draggedId == targetId) return const IgnoredDrop();
   final draggedSlot = slots[draggedId];
   final targetSlot = slots[targetId];
+  if (draggedSlot != null && blockedSlots.contains(draggedSlot)) {
+    return const IgnoredDrop();
+  }
+  if (targetSlot != null && blockedSlots.contains(targetSlot)) {
+    return const IgnoredDrop();
+  }
   if (draggedSlot == null && targetSlot == null) return const IgnoredDrop();
 
   if (draggedSlot == null && targetSlot != null) {
@@ -248,11 +255,16 @@ DropPlan planDropOnSlot({
   required int slotIndex,
   required int fieldSize,
   Set<String> lockedIds = const {},
+  Set<int> blockedSlots = const {},
 }) {
   if (lockedIds.contains(draggedId)) return const IgnoredDrop();
   if (slotIndex < 0 || slotIndex >= fieldSize) return const IgnoredDrop();
+  if (blockedSlots.contains(slotIndex)) return const IgnoredDrop();
   final fromSlot = slots[draggedId];
   if (fromSlot == slotIndex) return const IgnoredDrop();
+  if (fromSlot != null && blockedSlots.contains(fromSlot)) {
+    return const IgnoredDrop();
+  }
   final occupant = occupantOf(slots, slotIndex);
   if (occupant == null) {
     final next = Map<String, int>.of(slots);
@@ -275,6 +287,7 @@ DropPlan planDropOnSlot({
     draggedId: draggedId,
     targetId: occupant,
     lockedIds: lockedIds,
+    blockedSlots: blockedSlots,
   );
 }
 

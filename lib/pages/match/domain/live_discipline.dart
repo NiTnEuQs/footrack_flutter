@@ -238,6 +238,55 @@ List<CardColor> colorsOf(Iterable<StoredCard> cards, String playerId) {
   return own.map((card) => card.color).toList();
 }
 
+/// Slots a sending-off left empty. A drop onto one of them is refused
+/// until that card is undone. A two-minute exclusion does not block the slot.
+Set<int> blockedSlotIndexes(Iterable<StoredCard> cards) {
+  final blocked = <int>{};
+  for (final card in cards) {
+    if (!card.sentOff) continue;
+    final slot = card.slotBefore;
+    if (slot == null) continue;
+    blocked.add(slot);
+  }
+  return blocked;
+}
+
+/// How many cards of each colour a player or a match has.
+class CardCounts {
+  const CardCounts({this.blue = 0, this.yellow = 0, this.red = 0});
+
+  final int blue;
+  final int yellow;
+  final int red;
+
+  int get total => blue + yellow + red;
+
+  CardCounts operator +(CardCounts other) {
+    return CardCounts(
+      blue: blue + other.blue,
+      yellow: yellow + other.yellow,
+      red: red + other.red,
+    );
+  }
+}
+
+CardCounts countCards(Iterable<CardColor> colors) {
+  var blue = 0;
+  var yellow = 0;
+  var red = 0;
+  for (final color in colors) {
+    switch (color) {
+      case CardColor.blue:
+        blue += 1;
+      case CardColor.yellow:
+        yellow += 1;
+      case CardColor.red:
+        red += 1;
+    }
+  }
+  return CardCounts(blue: blue, yellow: yellow, red: red);
+}
+
 Set<String> sentOffPlayerIds(Iterable<StoredCard> cards) {
   return cards
       .where((card) => card.sentOff)

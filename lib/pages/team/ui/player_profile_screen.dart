@@ -9,6 +9,8 @@ import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/extensions/player_extension.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/player.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/domain/playing_time.dart";
 import "package:footrack_front/pages/stats/domain/season_stats.dart";
 
@@ -20,6 +22,8 @@ class PlayerProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final totals = _totals(ref);
+    final futsal = ref.watch(seasonChoseProvider).getPitchFormat() ==
+        PitchFormat.futsal;
     final name = player.getName(defaultValue: "Joueur");
     return Scaffold(
       appBar: AppBar(
@@ -49,7 +53,9 @@ class PlayerProfileScreen extends ConsumerWidget {
               _Stat(label: "Buts", value: "${totals.goals}"),
               _Stat(label: "Passes", value: "${totals.assists}"),
               _Stat(label: "Fautes", value: "${totals.fouls}"),
-              _Stat(label: "Cartons", value: "${totals.cards}"),
+              if (futsal) _Stat(label: "Bleus", value: "${totals.blueCards}"),
+              _Stat(label: "Jaunes", value: "${totals.yellowCards}"),
+              _Stat(label: "Rouges", value: "${totals.redCards}"),
               _Stat(label: "Temps de jeu", value: "${totals.playingMinutes}'"),
             ],
           ),
@@ -73,14 +79,19 @@ class PlayerProfileScreen extends ConsumerWidget {
       }
       final fouls =
           match.getFouls(ref).where((foul) => foul.player?.path == path).length;
-      final cards =
-          match.getCards(ref).where((card) => card.player?.path == path).length;
+      final counted = countCards([
+        for (final card in match.getCards(ref))
+          if (card.player?.path == path)
+            if (cardColorFromStorage(card.color) case final color?) color,
+      ]);
       final played = _minutes(ref, match, path);
       totals += PlayerTotals(
         goals: goals,
         assists: assists,
         fouls: fouls,
-        cards: cards,
+        blueCards: counted.blue,
+        yellowCards: counted.yellow,
+        redCards: counted.red,
         playingMinutes: played,
       );
     }

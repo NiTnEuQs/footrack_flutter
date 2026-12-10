@@ -58,8 +58,6 @@ void main() {
                   name: "Hugo",
                   goalkeeper: false,
                   cards: [CardColor.yellow, CardColor.red],
-                  goals: 2,
-                  assists: 1,
                 ),
               },
               onTapPlayer: (_) {},
@@ -73,11 +71,46 @@ void main() {
 
     expect(find.byKey(const ValueKey("card-0-yellow")), findsOneWidget);
     expect(find.byKey(const ValueKey("card-1-red")), findsOneWidget);
-    expect(find.byKey(const ValueKey("goals-2")), findsOneWidget);
-    expect(find.byKey(const ValueKey("assists-1")), findsOneWidget);
-    expect(find.text("2"), findsOneWidget);
-    expect(find.text("1"), findsOneWidget);
-    expect(find.byKey(const ValueKey("fouls-2")), findsNothing);
+    expect(find.byKey(const ValueKey("goals-2")), findsNothing);
+    expect(find.byKey(const ValueKey("assists-1")), findsNothing);
+  });
+
+  testWidgets("a sending-off blocks the empty slot", (tester) async {
+    String? dropped;
+    final formation = formationFor(PitchFormat.futsal, "1-2-1");
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 480,
+            child: PitchBoard(
+              slots: slotsOf(formation),
+              blockedSlots: const {1},
+              playersBySlot: const {
+                2: PitchPlayer(id: "ali", name: "Hugo", goalkeeper: false),
+              },
+              onTapPlayer: (_) {},
+              onDropOnPlayer: (_, __) {},
+              onDropOnSlot: (_, slot) => dropped = "$slot",
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.block), findsOneWidget);
+    expect(find.byKey(const ValueKey("blocked-slot")), findsOneWidget);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text("Hugo")));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.block)));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    expect(dropped, isNull);
   });
 
   testWidgets("the player dialog records a goal, a card or a foul in one tap",
@@ -96,6 +129,9 @@ void main() {
                     name: "Hugo",
                     photoUrl: null,
                     format: PitchFormat.futsal,
+                    goals: 2,
+                    assists: 1,
+                    blueCards: 1,
                   );
                 },
                 child: const Text("open"),
@@ -110,6 +146,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text("Hugo"), findsOneWidget);
+    expect(find.text("2 buts · 1 passe · 0 faute"), findsOneWidget);
+    expect(find.text("1 bleu · 0 jaune · 0 rouge"), findsOneWidget);
     expect(find.text("Bleu"), findsOneWidget);
     expect(find.bySemanticsLabel("Photo manquante"), findsOneWidget);
 

@@ -7,6 +7,7 @@ import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/enums/match_status_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
+import "package:footrack_front/models/extensions/match_card_extension.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
 import "package:footrack_front/models/extensions/match_foul_extension.dart";
 import "package:footrack_front/models/extensions/player_extension.dart";
@@ -14,6 +15,8 @@ import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/extensions/squad_player_extension.dart";
 import "package:footrack_front/models/match.dart";
 import "package:footrack_front/models/player.dart";
+import "package:footrack_front/pages/match/domain/live_discipline.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/pages/match/domain/playing_time.dart";
 import "package:footrack_front/pages/stats/domain/season_stats.dart";
 import "package:footrack_front/pages/stats/ui/stat_detail_screen.dart";
@@ -43,6 +46,10 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final bestPasser = season.bestPasser(ref);
     final foulLeader = figures.foulRanking.firstOrNull;
     final timeLeader = figures.playingRanking.firstOrNull;
+    final futsal = season.getPitchFormat() == PitchFormat.futsal;
+    final yellowLeader = figures.yellowRanking.firstOrNull;
+    final redLeader = figures.redRanking.firstOrNull;
+    final blueLeader = figures.blueRanking.firstOrNull;
 
     final tiles = <Widget>[
       if (bestScorer?.key != null && bestScorer?.value != null)
@@ -100,6 +107,48 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
             unit: "min",
             plots: figures.playing,
             ranking: figures.playingRanking,
+          ),
+        ),
+      if (futsal && blueLeader != null)
+        _individual(
+          icon: const Icon(Icons.style, color: Color(0xFF1565C0), size: 40),
+          value: blueLeader.name,
+          title: "plus de bleus",
+          subtitle: "avec ${blueLeader.total} bleus",
+          background: surface,
+          onTap: () => _open(
+            title: "Cartons bleus",
+            unit: "bleus",
+            plots: figures.blueCards,
+            ranking: figures.blueRanking,
+          ),
+        ),
+      if (yellowLeader != null)
+        _individual(
+          icon: const Icon(Icons.style, color: Color(0xFFF9A825), size: 40),
+          value: yellowLeader.name,
+          title: "plus de jaunes",
+          subtitle: "avec ${yellowLeader.total} jaunes",
+          background: surface,
+          onTap: () => _open(
+            title: "Cartons jaunes",
+            unit: "jaunes",
+            plots: figures.yellowCards,
+            ranking: figures.yellowRanking,
+          ),
+        ),
+      if (redLeader != null)
+        _individual(
+          icon: const Icon(Icons.style, color: Color(0xFFC62828), size: 40),
+          value: redLeader.name,
+          title: "plus de rouges",
+          subtitle: "avec ${redLeader.total} rouges",
+          background: surface,
+          onTap: () => _open(
+            title: "Cartons rouges",
+            unit: "rouges",
+            plots: figures.redCards,
+            ranking: figures.redRanking,
           ),
         ),
     ];
@@ -173,8 +222,9 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
             _team(
               icon:
                   const Icon(Icons.sports, color: Colors.deepOrange, size: 40),
-              value:
-                  perMatch(figures.foulTotal, played.length).toStringAsFixed(1),
+              value: chartTickLabel(
+                perMatch(figures.foulTotal, played.length),
+              ),
               title: "fautes/match",
               subtitle:
                   "${figures.foulTotal} fautes en ${played.length} matchs",
@@ -301,8 +351,14 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final fouls = <MatchPlot>[];
     final assists = <MatchPlot>[];
     final playing = <MatchPlot>[];
+    final blueCards = <MatchPlot>[];
+    final yellowCards = <MatchPlot>[];
+    final redCards = <MatchPlot>[];
     final foulTotals = <String, int>{};
     final minuteTotals = <String, int>{};
+    final blueTotals = <String, int>{};
+    final yellowTotals = <String, int>{};
+    final redTotals = <String, int>{};
     final names = <String, String>{};
     var foulTotal = 0;
     var playingTotal = 0;
@@ -333,6 +389,40 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
       }
       assists.add(
           MatchPlot(date: date, label: label, value: assistCount.toDouble()));
+      var blue = 0;
+      var yellow = 0;
+      var red = 0;
+      for (final card in match.getCards(ref)) {
+        final id = card.player?.path;
+        if (id != null && id.isNotEmpty) {
+          names[id] = card.getPlayer(ref).getName(defaultValue: "Joueur");
+        }
+        final color = cardColorFromStorage(card.color);
+        switch (color) {
+          case CardColor.blue:
+            blue += 1;
+            if (id != null && id.isNotEmpty) {
+              blueTotals[id] = (blueTotals[id] ?? 0) + 1;
+            }
+          case CardColor.yellow:
+            yellow += 1;
+            if (id != null && id.isNotEmpty) {
+              yellowTotals[id] = (yellowTotals[id] ?? 0) + 1;
+            }
+          case CardColor.red:
+            red += 1;
+            if (id != null && id.isNotEmpty) {
+              redTotals[id] = (redTotals[id] ?? 0) + 1;
+            }
+          case null:
+            break;
+        }
+      }
+      blueCards
+          .add(MatchPlot(date: date, label: label, value: blue.toDouble()));
+      yellowCards
+          .add(MatchPlot(date: date, label: label, value: yellow.toDouble()));
+      redCards.add(MatchPlot(date: date, label: label, value: red.toDouble()));
       for (final foul in matchFouls) {
         final id = foul.player?.path;
         if (id == null || id.isEmpty) continue;
@@ -358,11 +448,17 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
       fouls: fouls,
       assists: assists,
       playing: playing,
+      blueCards: blueCards,
+      yellowCards: yellowCards,
+      redCards: redCards,
       foulTotal: foulTotal,
       playingTotal: playingTotal,
       appearances: appearances,
       foulRanking: rankTotals(foulTotals, names),
       playingRanking: rankTotals(minuteTotals, names),
+      blueRanking: rankTotals(blueTotals, names),
+      yellowRanking: rankTotals(yellowTotals, names),
+      redRanking: rankTotals(redTotals, names),
     );
   }
 
@@ -443,11 +539,17 @@ class _SeasonFigures {
     required this.fouls,
     required this.assists,
     required this.playing,
+    required this.blueCards,
+    required this.yellowCards,
+    required this.redCards,
     required this.foulTotal,
     required this.playingTotal,
     required this.appearances,
     required this.foulRanking,
     required this.playingRanking,
+    required this.blueRanking,
+    required this.yellowRanking,
+    required this.redRanking,
   });
 
   final List<MatchPlot> wins;
@@ -457,9 +559,15 @@ class _SeasonFigures {
   final List<MatchPlot> fouls;
   final List<MatchPlot> assists;
   final List<MatchPlot> playing;
+  final List<MatchPlot> blueCards;
+  final List<MatchPlot> yellowCards;
+  final List<MatchPlot> redCards;
   final int foulTotal;
   final int playingTotal;
   final int appearances;
   final List<RankedTotal> foulRanking;
   final List<RankedTotal> playingRanking;
+  final List<RankedTotal> blueRanking;
+  final List<RankedTotal> yellowRanking;
+  final List<RankedTotal> redRanking;
 }

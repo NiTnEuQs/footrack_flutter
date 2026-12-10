@@ -93,13 +93,17 @@ bool matchIsUnderway(MatchStatusEnum status) {
 /// Entering the break keeps the current total: the clock then freezes the
 /// live elapsed time. Leaving the break for the second half lands on
 /// [halfTimeMinutes] (25 in futsal, 45 on grass), including a direct jump
-/// from the first half.
+/// from the first half. Finishing the match lands on twice that minute
+/// (50 in futsal, 90 on grass).
 int storedSecondsForClockChange({
   required MatchStatusEnum current,
   required MatchStatusEnum next,
   required int storedSeconds,
   required int halfTimeMinutes,
 }) {
+  if (next == MatchStatusEnum.finished) {
+    return secondHalfElapsed(halfTimeMinutes).inSeconds * 2;
+  }
   final startsSecondHalf = next == MatchStatusEnum.playingSecond &&
       (current == MatchStatusEnum.none ||
           current == MatchStatusEnum.playingFirst ||
@@ -148,6 +152,7 @@ class MatchClock {
     required Duration stored,
     required DateTime now,
     DateTime? segmentStartedAt,
+    bool holdStored = false,
   }) {
     if (initialized && status == this.status && stored == accumulated) {
       return this;
@@ -162,7 +167,11 @@ class MatchClock {
       );
     }
 
-    final frozen = initialized && isRunning ? elapsedAt(now) : stored;
+    // A pause freezes the live minute. Full time instead keeps the stored
+    // total, which is the nominal 50 or 90 minutes.
+    final frozen = holdStored
+        ? (stored.isNegative ? Duration.zero : stored)
+        : (initialized && isRunning ? elapsedAt(now) : stored);
     return MatchClock(
       status: status,
       accumulated: frozen,
@@ -198,12 +207,13 @@ class MatchClockController {
   DateTime? get segmentStartedAt => _clock.segmentStartedAt;
 
   void sync(MatchStatusEnum status, Duration stored,
-      {DateTime? segmentStartedAt}) {
+      {DateTime? segmentStartedAt, bool holdStored = false}) {
     final next = _clock.sync(
       status: status,
       stored: stored,
       now: _now(),
       segmentStartedAt: segmentStartedAt,
+      holdStored: holdStored,
     );
     if (identical(next, _clock)) return;
     _clock = next;

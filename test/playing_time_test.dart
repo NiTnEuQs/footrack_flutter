@@ -101,12 +101,23 @@ void main() {
     ]);
     expect(plots.map((plot) => plot.label).toList(), ["04/01", "02/03"]);
 
-    const first = PlayerTotals(goals: 1, assists: 0, fouls: 2, cards: 1);
-    const second = PlayerTotals(goals: 2, playingMinutes: 40, fouls: 1);
+    const first = PlayerTotals(goals: 1, assists: 0, fouls: 2, yellowCards: 1);
+    const second = PlayerTotals(
+      goals: 2,
+      playingMinutes: 40,
+      fouls: 1,
+      redCards: 1,
+    );
     final sum = first + second;
     expect(sum.goals, 3);
     expect(sum.fouls, 3);
-    expect(sum.cards, 1);
+    expect(sum.yellowCards, 1);
+    expect(sum.redCards, 1);
+    expect(sum.cards, 2);
     expect(sum.playingMinutes, 40);
+    expect(chartTickLabel(3), "3");
+    expect(chartTickLabel(1.6), "2");
+    expect(chartAxisMax(3), 4);
+    expect(chartTickStep(12), 2);
   });
 }

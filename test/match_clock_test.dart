@@ -119,6 +119,46 @@ void main() {
     expect(statusAfterHalfTimeOrStop(MatchStatusEnum.finished), isNull);
   });
 
+  test("full time jumps the clock to 50 or 90 minutes", () {
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.playingSecond,
+        next: MatchStatusEnum.finished,
+        storedSeconds: 48 * 60,
+        halfTimeMinutes: 25,
+      ),
+      50 * 60,
+    );
+    expect(
+      storedSecondsForClockChange(
+        current: MatchStatusEnum.pausedSecond,
+        next: MatchStatusEnum.finished,
+        storedSeconds: 70 * 60,
+        halfTimeMinutes: 45,
+      ),
+      90 * 60,
+    );
+
+    final start = DateTime(2026, 6, 1, 12);
+    final playing = const MatchClock().sync(
+      status: MatchStatusEnum.playingSecond,
+      stored: const Duration(minutes: 45),
+      now: start,
+    );
+    final endedAt = start.add(const Duration(minutes: 3));
+    final ended = playing.sync(
+      status: MatchStatusEnum.finished,
+      stored: const Duration(minutes: 50),
+      now: endedAt,
+      holdStored: true,
+    );
+    expect(formatMatchElapsed(ended.elapsedAt(endedAt)), "50:00");
+    expect(
+      ended.elapsedAt(endedAt.add(const Duration(minutes: 10))),
+      const Duration(minutes: 50),
+    );
+  });
+
   test("start and pause follow the current half", () {
     expect(statusAfterStartOrPause(MatchStatusEnum.none),
         MatchStatusEnum.playingFirst);
