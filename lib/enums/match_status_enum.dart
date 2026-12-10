@@ -4,6 +4,9 @@ enum MatchStatusEnum {
   none,
   playingFirst,
   pausedFirst,
+
+  /// Break between the two halves. The clock is stopped; the match is still underway.
+  halfTime,
   playingSecond,
   pausedSecond,
   finished,
@@ -19,6 +22,7 @@ extension MatchClockStatus on MatchStatusEnum {
         return true;
       case MatchStatusEnum.none:
       case MatchStatusEnum.pausedFirst:
+      case MatchStatusEnum.halfTime:
       case MatchStatusEnum.pausedSecond:
       case MatchStatusEnum.finished:
         return false;
@@ -33,6 +37,8 @@ extension MatchStatusEnumExtension on MatchStatusEnum? {
         return "1ère mi-temps";
       case MatchStatusEnum.pausedFirst:
         return "1ère mi-temps - Temps mort";
+      case MatchStatusEnum.halfTime:
+        return "Mi-temps";
       case MatchStatusEnum.playingSecond:
         return "2ème mi-temps";
       case MatchStatusEnum.pausedSecond:
@@ -48,6 +54,8 @@ extension MatchStatusEnumExtension on MatchStatusEnum? {
         return const Icon(Icons.hourglass_bottom, color: Colors.lightGreen);
       case MatchStatusEnum.pausedFirst:
         return const Icon(Icons.hourglass_bottom, color: Colors.red);
+      case MatchStatusEnum.halfTime:
+        return const Icon(Icons.timelapse, color: Colors.red);
       case MatchStatusEnum.playingSecond:
         return const Icon(Icons.hourglass_full, color: Colors.lightGreen);
       case MatchStatusEnum.pausedSecond:

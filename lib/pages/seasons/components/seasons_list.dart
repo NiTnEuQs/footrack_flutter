@@ -6,6 +6,7 @@ import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/season.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:skeletonizer/skeletonizer.dart";
 
 class SeasonsList extends StatelessWidget {
@@ -86,7 +87,7 @@ class _SeasonsListFilled extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             subtitle: Text(
-              "${season.getFrom().format()}${season.getTo() != null ? " - " : ""}${season.getTo().format()}",
+              "${season.getPitchFormat().label} · ${season.getFrom().format()}${season.getTo() != null ? " - " : ""}${season.getTo().format()}",
               style: Theme.of(context).textTheme.labelMedium,
             ),
             onClick: () {

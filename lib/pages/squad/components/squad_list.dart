@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/generics/generic_message.dart";
+import "package:footrack_front/components/player_photo.dart";
 import "package:footrack_front/enums/player_status_enum.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
@@ -71,7 +72,8 @@ class _SquadListFilled extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     squad.sort(
-      (e1, e2) => e1.getPlayer(ref).getName().compare(e2.getPlayer(ref).getName()),
+      (e1, e2) =>
+          e1.getPlayer(ref).getName().compare(e2.getPlayer(ref).getName()),
     );
 
     return Skeletonizer(
@@ -89,12 +91,10 @@ class _SquadListFilled extends ConsumerWidget {
             birthdate: player.getBirthDate().format(),
             status: player.getStatus(),
             role: player.getRole(),
-            profilePicture: CircleAvatar(
+            profilePicture: PlayerPhoto(
+              photoUrl: player.getPhotoUrl(),
+              size: 40,
               backgroundColor: player.getStatus().color(),
-              child: const Icon(
-                Icons.person,
-                color: Colors.white,
-              ),
             ),
             onClick: () {
               onPlayerClick?.call(squadPlayer);

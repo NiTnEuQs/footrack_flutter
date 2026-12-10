@@ -1,10 +1,12 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/alert_duplicate_season.dart";
+import "package:footrack_front/core/ui/spacings.dart";
 import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/extensions/date_extensions.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/season.dart";
+import "package:footrack_front/pages/match/domain/pitch_formations.dart";
 import "package:footrack_front/utils/pickers.dart";
 
 class AlertSeason extends ConsumerStatefulWidget {
@@ -21,12 +23,16 @@ class AlertSeason extends ConsumerStatefulWidget {
 
 class _AlertSeasonState extends ConsumerState<AlertSeason> {
   final TextEditingController _seasonNameController = TextEditingController();
-  final TextEditingController _seasonTeamNameController = TextEditingController();
-  final TextEditingController _seasonDateStartController = TextEditingController();
-  final TextEditingController _seasonDateEndController = TextEditingController();
+  final TextEditingController _seasonTeamNameController =
+      TextEditingController();
+  final TextEditingController _seasonDateStartController =
+      TextEditingController();
+  final TextEditingController _seasonDateEndController =
+      TextEditingController();
 
   DateTime? _dateStartPicked;
   DateTime? _dateEndPicked;
+  PitchFormat _format = PitchFormat.grass;
 
   @override
   void initState() {
@@ -39,58 +45,87 @@ class _AlertSeasonState extends ConsumerState<AlertSeason> {
     _seasonTeamNameController.text = widget.season.getTeamName();
     _seasonDateStartController.text = _dateStartPicked.format();
     _seasonDateEndController.text = _dateEndPicked.format();
+    _format = widget.season.getPitchFormat();
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.season != null ? "Modifier votre saison" : "Créer votre saison"),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            controller: _seasonNameController,
-            decoration: const InputDecoration(
-              hintText: "Nom de la saison",
+      title: Text(widget.season != null
+          ? "Modifier votre saison"
+          : "Créer votre saison"),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                "Format",
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             ),
-          ),
-          TextFormField(
-            controller: _seasonTeamNameController,
-            decoration: const InputDecoration(
-              hintText: "Nom du club",
+            const SizedBox(height: Spacing.xs2),
+            Row(
+              children: [
+                for (final value in PitchFormat.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: Spacing.xs),
+                    child: ChoiceChip(
+                      label: Text(value.label),
+                      selected: value == _format,
+                      onSelected: (selected) {
+                        if (!selected) return;
+                        setState(() => _format = value);
+                      },
+                    ),
+                  ),
+              ],
             ),
-          ),
-          TextFormField(
-            controller: _seasonDateStartController,
-            decoration: const InputDecoration(
-              hintText: "Date de début",
+            TextFormField(
+              controller: _seasonNameController,
+              decoration: const InputDecoration(
+                hintText: "Nom de la saison",
+              ),
             ),
-            readOnly: true,
-            onTap: () async {
-              ref.read(datePicker(context).future).then((d) {
-                if (d != null) {
-                  _dateStartPicked = d;
-                  _seasonDateStartController.text = d.format();
-                }
-              });
-            },
-          ),
-          TextFormField(
-            controller: _seasonDateEndController,
-            decoration: const InputDecoration(
-              hintText: "Date de fin",
+            TextFormField(
+              controller: _seasonTeamNameController,
+              decoration: const InputDecoration(
+                hintText: "Nom du club",
+              ),
             ),
-            readOnly: true,
-            onTap: () {
-              ref.read(datePicker(context).future).then((d) {
-                if (d != null) {
-                  _dateEndPicked = d;
-                  _seasonDateEndController.text = d.format();
-                }
-              });
-            },
-          ),
-        ],
+            TextFormField(
+              controller: _seasonDateStartController,
+              decoration: const InputDecoration(
+                hintText: "Date de début",
+              ),
+              readOnly: true,
+              onTap: () async {
+                ref.read(datePicker(context).future).then((d) {
+                  if (d != null) {
+                    _dateStartPicked = d;
+                    _seasonDateStartController.text = d.format();
+                  }
+                });
+              },
+            ),
+            TextFormField(
+              controller: _seasonDateEndController,
+              decoration: const InputDecoration(
+                hintText: "Date de fin",
+              ),
+              readOnly: true,
+              onTap: () {
+                ref.read(datePicker(context).future).then((d) {
+                  if (d != null) {
+                    _dateEndPicked = d;
+                    _seasonDateEndController.text = d.format();
+                  }
+                });
+              },
+            ),
+          ],
+        ),
       ),
       actions: [
         if (widget.season != null)
@@ -124,9 +159,11 @@ class _AlertSeasonState extends ConsumerState<AlertSeason> {
                 context: context,
                 builder: (context) {
                   return Consumer(
-                    builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                    builder:
+                        (BuildContext context, WidgetRef ref, Widget? child) {
                       return AlertDialog(
-                        title: const Text("Êtes-vous sûr de vouloir supprimer la saison ?"),
+                        title: const Text(
+                            "Êtes-vous sûr de vouloir supprimer la saison ?"),
                         content: Text(widget.season.getName()),
                         actions: [
                           TextButton(
@@ -167,7 +204,8 @@ class _AlertSeasonState extends ConsumerState<AlertSeason> {
               ..name = _seasonNameController.value.text
               ..teamName = _seasonTeamNameController.value.text
               ..from = _dateStartPicked.toTimestamp()
-              ..to = _dateEndPicked.toTimestamp();
+              ..to = _dateEndPicked.toTimestamp()
+              ..pitchFormat = _format.storageValue;
 
             if (widget.season != null) {
               ref.read(dbProvider).editSeason(

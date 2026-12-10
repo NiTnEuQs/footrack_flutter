@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:footrack_front/components/generics/generic_message.dart";
 import "package:footrack_front/database/ft_providers.dart";
+import "package:footrack_front/enums/match_status_enum.dart";
 import "package:footrack_front/extensions/object_extensions.dart";
 import "package:footrack_front/models/extensions/club_extension.dart";
 import "package:footrack_front/models/extensions/match_extension.dart";
@@ -93,6 +94,10 @@ class _CalendarListFilled extends ConsumerWidget {
             nameTeamRight: match.getOpponent(ref).getName(),
             type: match.getType(),
             date: match.getDate(),
+            status: match.getStatus(),
+            elapsedSeconds: match.getTime() ?? 0,
+            segmentStartedAt:
+                match.getStatus().runsClock ? match.clockAnchor : null,
             backgroundColor: match.getResultColor(ref)?.withAlpha(100),
             onClick: () {
               onMatchClick?.call(match);

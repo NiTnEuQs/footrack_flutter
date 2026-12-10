@@ -11,11 +11,22 @@ extension PlayerExtension on Player? {
 
   String getName({String defaultValue = ""}) => this?.name ?? defaultValue;
 
-  PlayerRoleEnum getRole({PlayerRoleEnum defaultValue = PlayerRoleEnum.player}) =>
-      this?.role?.let((it) => const PlayerRoleConverter().fromJson(it)) ?? defaultValue;
+  PlayerRoleEnum getRole(
+          {PlayerRoleEnum defaultValue = PlayerRoleEnum.player}) =>
+      this?.role?.let((it) => const PlayerRoleConverter().fromJson(it)) ??
+      defaultValue;
 
-  PlayerStatusEnum getStatus({PlayerStatusEnum defaultValue = PlayerStatusEnum.valid}) =>
-      this?.status?.let((it) => const PlayerStatusConverter().fromJson(it)) ?? defaultValue;
+  PlayerStatusEnum getStatus(
+          {PlayerStatusEnum defaultValue = PlayerStatusEnum.valid}) =>
+      this?.status?.let((it) => const PlayerStatusConverter().fromJson(it)) ??
+      defaultValue;
 
-  DateTime? getBirthDate({DateTime? defaultValue}) => this?.birthdate.toDateTime() ?? defaultValue;
+  DateTime? getBirthDate({DateTime? defaultValue}) =>
+      this?.birthdate.toDateTime() ?? defaultValue;
+
+  String? getPhotoUrl() {
+    final url = this?.photoUrl?.trim();
+    if (url == null || url.isEmpty) return null;
+    return url;
+  }
 }

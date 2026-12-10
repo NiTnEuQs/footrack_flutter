@@ -5,6 +5,7 @@ import "package:footrack_front/database/ft_providers.dart";
 import "package:footrack_front/models/extensions/season_extension.dart";
 import "package:footrack_front/models/player.dart";
 import "package:footrack_front/pages/team/components/team_list.dart";
+import "package:footrack_front/pages/team/ui/player_profile_screen.dart";
 
 class TeamScreen extends ConsumerStatefulWidget {
   const TeamScreen({super.key});
@@ -42,6 +43,14 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
     return Scaffold(
       body: TeamList(
         team: team,
+        onPlayerClick: (player) {
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => PlayerProfileScreen(player: player),
+            ),
+          );
+        },
         onPlayerLongClick: _editPlayer,
       ),
       floatingActionButton: FloatingActionButton.extended(

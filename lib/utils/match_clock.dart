@@ -17,7 +17,7 @@ Duration secondHalfElapsed(int halfTimeMinutes) {
   return Duration(minutes: halfTimeMinutes);
 }
 
-/// "Début" / "Temps mort". Finished matches stay stopped.
+/// "Début" / "Temps mort". Half time and a finished match stay stopped.
 MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
@@ -26,6 +26,8 @@ MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
       return MatchStatusEnum.pausedFirst;
     case MatchStatusEnum.pausedFirst:
       return MatchStatusEnum.playingFirst;
+    case MatchStatusEnum.halfTime:
+      return null;
     case MatchStatusEnum.playingSecond:
       return MatchStatusEnum.pausedSecond;
     case MatchStatusEnum.pausedSecond:
@@ -35,19 +37,80 @@ MatchStatusEnum? statusAfterStartOrPause(MatchStatusEnum status) {
   }
 }
 
-/// "Mi-temps" before kickoff, "Fin du match" once the match has begun.
+/// First half opens the break. The break starts the second half.
+/// The second half is the only status that finishes the match.
 MatchStatusEnum? statusAfterHalfTimeOrStop(MatchStatusEnum status) {
   switch (status) {
     case MatchStatusEnum.none:
-      return MatchStatusEnum.playingSecond;
     case MatchStatusEnum.playingFirst:
     case MatchStatusEnum.pausedFirst:
+      return MatchStatusEnum.halfTime;
+    case MatchStatusEnum.halfTime:
+      return MatchStatusEnum.playingSecond;
     case MatchStatusEnum.playingSecond:
     case MatchStatusEnum.pausedSecond:
       return MatchStatusEnum.finished;
     case MatchStatusEnum.finished:
       return null;
   }
+}
+
+/// Label of the stop button.
+/// "Fin du match" exists only once the second half has started.
+String halfTimeOrStopLabel(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.none:
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.pausedFirst:
+      return "Mi-temps";
+    case MatchStatusEnum.halfTime:
+      return "2e mi-temps";
+    case MatchStatusEnum.playingSecond:
+    case MatchStatusEnum.pausedSecond:
+    case MatchStatusEnum.finished:
+      return "Fin du match";
+  }
+}
+
+/// True once the match has started and until it is finished.
+/// The half-time break counts: the match is still underway.
+bool matchIsUnderway(MatchStatusEnum status) {
+  switch (status) {
+    case MatchStatusEnum.playingFirst:
+    case MatchStatusEnum.pausedFirst:
+    case MatchStatusEnum.halfTime:
+    case MatchStatusEnum.playingSecond:
+    case MatchStatusEnum.pausedSecond:
+      return true;
+    case MatchStatusEnum.none:
+    case MatchStatusEnum.finished:
+      return false;
+  }
+}
+
+/// Seconds written when the clock status changes.
+///
+/// Entering the break keeps the current total: the clock then freezes the
+/// live elapsed time. Leaving the break for the second half lands on
+/// [halfTimeMinutes] (25 in futsal, 45 on grass), including a direct jump
+/// from the first half. Finishing the match lands on twice that minute
+/// (50 in futsal, 90 on grass).
+int storedSecondsForClockChange({
+  required MatchStatusEnum current,
+  required MatchStatusEnum next,
+  required int storedSeconds,
+  required int halfTimeMinutes,
+}) {
+  if (next == MatchStatusEnum.finished) {
+    return secondHalfElapsed(halfTimeMinutes).inSeconds * 2;
+  }
+  final startsSecondHalf = next == MatchStatusEnum.playingSecond &&
+      (current == MatchStatusEnum.none ||
+          current == MatchStatusEnum.playingFirst ||
+          current == MatchStatusEnum.pausedFirst ||
+          current == MatchStatusEnum.halfTime);
+  if (startsSecondHalf) return secondHalfElapsed(halfTimeMinutes).inSeconds;
+  return storedSeconds < 0 ? 0 : storedSeconds;
 }
 
 /// Elapsed time derived from the match status.
@@ -80,15 +143,20 @@ class MatchClock {
 
   /// Apply a status coming from the match document or from a pause/stop tap.
   ///
-  /// The same running status is ignored so a parent rebuild (a goal, a
-  /// snapshot echo) does not move the segment start back to zero.
+  /// The same status with the same stored total is ignored so a parent
+  /// rebuild (a goal, a snapshot echo) does not move the segment start.
+  /// A new stored total still applies: half time jumps the clock to 25 or
+  /// 45 minutes even if the status was already the second half.
   MatchClock sync({
     required MatchStatusEnum status,
     required Duration stored,
     required DateTime now,
     DateTime? segmentStartedAt,
+    bool holdStored = false,
   }) {
-    if (initialized && status == this.status) return this;
+    if (initialized && status == this.status && stored == accumulated) {
+      return this;
+    }
 
     if (status.runsClock) {
       return MatchClock(
@@ -99,7 +167,11 @@ class MatchClock {
       );
     }
 
-    final frozen = initialized && isRunning ? elapsedAt(now) : stored;
+    // A pause freezes the live minute. Full time instead keeps the stored
+    // total, which is the nominal 50 or 90 minutes.
+    final frozen = holdStored
+        ? (stored.isNegative ? Duration.zero : stored)
+        : (initialized && isRunning ? elapsedAt(now) : stored);
     return MatchClock(
       status: status,
       accumulated: frozen,
@@ -119,7 +191,8 @@ class MatchClockController {
   final DateTime Function() _now;
   final Duration tickEvery;
 
-  final StreamController<Duration> _elapsed = StreamController<Duration>.broadcast();
+  final StreamController<Duration> _elapsed =
+      StreamController<Duration>.broadcast();
   MatchClock _clock = const MatchClock();
   Timer? _timer;
 
@@ -133,12 +206,14 @@ class MatchClockController {
 
   DateTime? get segmentStartedAt => _clock.segmentStartedAt;
 
-  void sync(MatchStatusEnum status, Duration stored, {DateTime? segmentStartedAt}) {
+  void sync(MatchStatusEnum status, Duration stored,
+      {DateTime? segmentStartedAt, bool holdStored = false}) {
     final next = _clock.sync(
       status: status,
       stored: stored,
       now: _now(),
       segmentStartedAt: segmentStartedAt,
+      holdStored: holdStored,
     );
     if (identical(next, _clock)) return;
     _clock = next;

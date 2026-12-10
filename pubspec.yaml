@@ -17,6 +17,7 @@ dependencies:
 
   cupertino_icons: ^1.0.5
   flutter_layout_grid: ^2.0.0
+  fl_chart: 0.70.2
 
   # --- State management
 
@@ -32,6 +33,7 @@ dependencies:
   firebase_auth: ^4.19.0
   #  firebase_messaging: ^14.0.3
   cloud_firestore: ^4.16.0
+  firebase_storage: ^11.7.7
   flamingo: ^3.0.0
   flamingo_annotation: ^1.0.0
 
@@ -45,6 +47,7 @@ dependencies:
   json_annotation: ^4.8.1
   shared_preferences: ^2.5.3
   package_info_plus: ^9.0.0
+  image_picker: ^1.1.2
 #  flutter_appcenter_bundle: ^3.3.2
 
 dev_dependencies:

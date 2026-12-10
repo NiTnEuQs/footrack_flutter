@@ -16,7 +16,22 @@ class Goal extends PlayerEvent<Goal> {
     super.values,
     super.collectionRef,
     super.ref,
-  });
+  }) {
+    _loadPasserPending();
+  }
+
+  /// True while the live tab is still waiting for the assist.
+  /// Absent on older goals, which already chose a passer or none.
+  bool passerPending = false;
+
+  void _loadPasserPending() {
+    final documentSnapshot = snapshot;
+    final Map<String, dynamic>? data =
+        documentSnapshot != null && documentSnapshot.exists
+            ? documentSnapshot.data()
+            : values;
+    passerPending = data?["passerPending"] == true;
+  }
 
   @Field()
   int? time;
@@ -82,26 +97,32 @@ class Goal extends PlayerEvent<Goal> {
   @override
   Widget getSubtitle(WidgetRef ref) {
     if (scorer != null) {
-      var passer = getPasser(ref);
+      final label = Theme.of(ref.context).textTheme.labelMedium;
+      if (passerPending) {
+        return Text("Passeur ?", style: label);
+      }
 
+      var passer = getPasser(ref);
       if (passer != null) {
         return Text.rich(
           TextSpan(
             children: [
               TextSpan(
                 text: "Passe de ",
-                style: Theme.of(ref.context).textTheme.labelMedium,
+                style: label,
               ),
               TextSpan(
                 text: passer.getName(),
-                style: Theme.of(ref.context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                style: label?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
         );
       }
+
+      return Text("Pas de passeur", style: label);
     }
 
     return Container();
